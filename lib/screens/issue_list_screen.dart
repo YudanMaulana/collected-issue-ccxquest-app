@@ -1606,87 +1606,170 @@ class _IssueListScreenState extends State<IssueListScreen> {
               const Divider(color: AppTheme.borderNavy, height: 1),
               const SizedBox(height: 12),
 
-              // Bottom Line: Badges + Action Buttons
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+              // Bottom Line: Tags & Categories (Full width, horizontal Wrap)
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                  // Category Badge
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: issue.kategori == 'SISTEM' ? Colors.cyan.withOpacity(0.1) : Colors.teal.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      issue.kategori,
+                      style: TextStyle(
+                        color: issue.kategori == 'SISTEM' ? Colors.cyanAccent : Colors.tealAccent,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+
+                  // Tag Issue Badge
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accentYellow.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      issue.tagIssue,
+                      style: const TextStyle(
+                        color: AppTheme.accentYellow,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  if (issue.tagDetail.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppTheme.accentYellow.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppTheme.accentYellow.withOpacity(0.3)),
+                      ),
+                      child: Text(
+                        issue.tagDetail,
+                        style: const TextStyle(
+                          color: AppTheme.accentYellow,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+
+                  // Duration Badge
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppTheme.textSecondary.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '${issue.perulanganMasalah} Kali',
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 10),
+
+              // Priority, Status & Dokumentasi Action (Horizontal Wrap)
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  // Priority Badge
+                  if (issue.priority.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: issue.priority == 'P0' ? Colors.redAccent.withOpacity(0.15) :
+                               issue.priority == 'P1' ? Colors.orangeAccent.withOpacity(0.15) :
+                               issue.priority == 'P2' ? Colors.amber.withOpacity(0.15) : Colors.blueAccent.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: issue.priority == 'P0' ? Colors.redAccent :
+                                 issue.priority == 'P1' ? Colors.orangeAccent :
+                                 issue.priority == 'P2' ? Colors.amber : Colors.blueAccent,
+                          width: 1,
+                        ),
+                      ),
+                      child: Text(
+                        issue.priority == 'P0' ? 'P0 — Critical' :
+                        issue.priority == 'P1' ? 'P1 — High' :
+                        issue.priority == 'P2' ? 'P2 — Medium' :
+                        issue.priority == 'P3' ? 'P3 — Common' : issue.priority,
+                        style: TextStyle(
+                          color: issue.priority == 'P0' ? Colors.redAccent :
+                                 issue.priority == 'P1' ? Colors.orangeAccent :
+                                 issue.priority == 'P2' ? Colors.amber : Colors.lightBlueAccent,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ] else ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.redAccent.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.redAccent.withOpacity(0.3), width: 1),
+                      ),
+                      child: const Text(
+                        'Belum Ada Priority',
+                        style: TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+
+                  // Status Badge
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: statusColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: statusColor,
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        // Category Badge
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: issue.kategori == 'SISTEM' ? Colors.cyan.withOpacity(0.1) : Colors.teal.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            issue.kategori,
-                            style: TextStyle(
-                              color: issue.kategori == 'SISTEM' ? Colors.cyanAccent : Colors.tealAccent,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                        Icon(
+                          statusIcon,
+                          size: 11,
+                          color: statusColor,
                         ),
-
-                        // Tag Issue Badge
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppTheme.accentYellow.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            issue.tagIssue,
-                            style: const TextStyle(
-                              color: AppTheme.accentYellow,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        if (issue.tagDetail.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: AppTheme.accentYellow.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: AppTheme.accentYellow.withOpacity(0.3)),
-                            ),
-                            child: Text(
-                              issue.tagDetail,
-                              style: const TextStyle(
-                                color: AppTheme.accentYellow,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-
-                        // Duration Badge
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppTheme.textSecondary.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '${issue.perulanganMasalah} Kali',
-                            style: const TextStyle(
-                              color: AppTheme.textSecondary,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
+                        const SizedBox(width: 4),
+                        Text(
+                          issue.status.toUpperCase(),
+                          style: TextStyle(
+                            color: statusColor,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
 
                   // Dokumentasi SOP / Investigasi Pill
                   if (issue.dokumentasi != null && issue.dokumentasi!.trim().isNotEmpty) ...[
@@ -1706,11 +1789,11 @@ class _IssueListScreenState extends State<IssueListScreen> {
                       },
                       borderRadius: BorderRadius.circular(20),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                         decoration: BoxDecoration(
                           color: Colors.indigo.withOpacity(0.2),
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: Colors.indigoAccent.withOpacity(0.5), width: 1),
+                          border: Border.all(color: Colors.indigoAccent.withOpacity(0.6), width: 1),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -1725,13 +1808,12 @@ class _IssueListScreenState extends State<IssueListScreen> {
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            SizedBox(width: 2),
+                            SizedBox(width: 3),
                             Icon(Icons.open_in_new, size: 9, color: Colors.indigoAccent),
                           ],
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
                   ] else if (issue.priority == 'P0' || issue.priority == 'P1') ...[
                     InkWell(
                       onTap: () async {
@@ -1773,93 +1855,9 @@ class _IssueListScreenState extends State<IssueListScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
                   ],
-
-                  // Priority Badge
-                  if (issue.priority.isNotEmpty) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: issue.priority == 'P0' ? Colors.redAccent.withOpacity(0.15) :
-                               issue.priority == 'P1' ? Colors.orangeAccent.withOpacity(0.15) :
-                               issue.priority == 'P2' ? Colors.amber.withOpacity(0.15) : Colors.blueAccent.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: issue.priority == 'P0' ? Colors.redAccent :
-                                 issue.priority == 'P1' ? Colors.orangeAccent :
-                                 issue.priority == 'P2' ? Colors.amber : Colors.blueAccent,
-                          width: 1,
-                        ),
-                      ),
-                      child: Text(
-                        issue.priority == 'P0' ? 'P0 — Critical' :
-                        issue.priority == 'P1' ? 'P1 — High' :
-                        issue.priority == 'P2' ? 'P2 — Medium' :
-                        issue.priority == 'P3' ? 'P3 — Common' : issue.priority,
-                        style: TextStyle(
-                          color: issue.priority == 'P0' ? Colors.redAccent :
-                                 issue.priority == 'P1' ? Colors.orangeAccent :
-                                 issue.priority == 'P2' ? Colors.amber : Colors.lightBlueAccent,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                  ] else ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.redAccent.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.redAccent.withOpacity(0.3), width: 1),
-                      ),
-                      child: const Text(
-                        'Belum Ada Priority',
-                        style: TextStyle(
-                          color: Colors.redAccent,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-
-                  // Status Badge
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: statusColor.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: statusColor,
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          statusIcon,
-                          size: 11,
-                          color: statusColor,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          issue.status.toUpperCase(),
-                          style: TextStyle(
-                            color: statusColor,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 ],
-              ),
+              )
             ],
           ),
         ),
