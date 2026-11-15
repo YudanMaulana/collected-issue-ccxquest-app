@@ -228,4 +228,11 @@ class FirebaseIssueRepository implements IssueRepository {
     sortedList.sort((a, b) => a['kode_issue']!.compareTo(b['kode_issue']!));
     return sortedList;
   }
+
+  @override
+  Future<String> uploadIssueDokumentasi(int issueId, String filePath) async => '';
+
+  @override
+  Future<void> deleteIssueDokumentasi(int issueId) async {}
+
 }

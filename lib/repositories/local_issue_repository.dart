@@ -421,4 +421,11 @@ class LocalIssueRepository implements IssueRepository {
       'longestPending': longestPending,
     };
   }
+
+  @override
+  Future<String> uploadIssueDokumentasi(int issueId, String filePath) async => '';
+
+  @override
+  Future<void> deleteIssueDokumentasi(int issueId) async {}
+
 }

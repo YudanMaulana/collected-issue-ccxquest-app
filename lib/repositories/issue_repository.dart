@@ -15,4 +15,8 @@ abstract class IssueRepository {
   // Unique Tracking Codes
   Future<String> generateNextIssueCode();
   Future<List<Map<String, String>>> getUniqueIssues();
+
+  // Dokumentasi SOP / Investigasi P0-P1
+  Future<String> uploadIssueDokumentasi(int issueId, String filePath) async => '';
+  Future<void> deleteIssueDokumentasi(int issueId) async {}
 }

@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -53,6 +54,8 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
   final Map<String, Future<Uint8List?>> _networkImageFutureCache = {};
   
   String? _evidencePath;
+  String? _dokumentasiPath;
+  String? _selectedDokumentasiLocalPath;
   bool _isSaving = false;
   final Set<String> _syncFields = <String>{};
 
@@ -220,7 +223,8 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
     _selectedPriority = sourceIssue?.priority ?? '';
     _penangananController.text = widget.issue?.penanganan ?? ''; // Exclude duplicateFrom.penanganan, start new empty!
     _tagDetailController.text = sourceIssue?.tagDetail ?? '';
-    _evidencePath = widget.issue?.evide; // Only keep evidence for edits, not duplicates
+    _evidencePath = widget.issue?.evide;
+    _dokumentasiPath = widget.issue?.dokumentasi; // Only keep evidence for edits, not duplicates
     _currentKodeIssue = sourceIssue?.kodeIssue ?? ''; // Copied for duplicates too!
 
     final String issueTag = sourceIssue?.tagIssue ?? '';
@@ -455,13 +459,31 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
       kodeIssue: _currentKodeIssue,
       tagDetail: _tagDetailController.text.trim(),
       priority: _selectedPriority,
+      dokumentasi: _dokumentasiPath,
     );
 
     try {
+      int savedId;
       if (widget.issue == null) {
-        await widget.repository.insertIssue(issue);
+        savedId = await widget.repository.insertIssue(issue);
       } else {
         await widget.repository.updateIssue(issue, syncFields: _syncFields);
+        savedId = widget.issue!.id!;
+      }
+
+      // Upload local document file if selected
+      if (_selectedDokumentasiLocalPath != null) {
+        try {
+          await widget.repository.uploadIssueDokumentasi(savedId, _selectedDokumentasiLocalPath!);
+        } catch (uploadErr) {
+          print('[IssueFormScreen] Gagal upload dokumen: $uploadErr');
+        }
+      } else if (widget.issue?.dokumentasi != null && _dokumentasiPath == null) {
+        try {
+          await widget.repository.deleteIssueDokumentasi(savedId);
+        } catch (delErr) {
+          print('[IssueFormScreen] Gagal hapus dokumen: $delErr');
+        }
       }
       
       Navigator.pop(context, true);
@@ -1147,6 +1169,7 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
                   const Text('EVIDEN FOTO / VIDEO', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   _buildSyncOutline(Issue.syncFieldEviden, _buildEvidenceDisplay()),
+                  _buildDokumentasiSection(),
                   const SizedBox(height: 40),
 
                   SizedBox(
@@ -1212,6 +1235,249 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
             ),
           ),
       ],
+    );
+  }
+
+
+  Future<void> _pickDocument() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'docx', 'doc'],
+      );
+      if (result != null && result.files.single.path != null) {
+        setState(() {
+          _selectedDokumentasiLocalPath = result.files.single.path;
+          _dokumentasiPath = result.files.single.path;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal memilih file dokumen: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
+    }
+  }
+
+  Future<void> _openDocument(String docPath) async {
+    try {
+      final isUrl = docPath.startsWith('http://') || docPath.startsWith('https://');
+      final targetUrl = isUrl ? _resolveEvidenceUrl(docPath) : docPath;
+      final uri = isUrl ? Uri.parse(targetUrl) : Uri.file(targetUrl);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Tidak dapat membuka file dokumen'), backgroundColor: Colors.redAccent),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error membuka dokumen: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
+    }
+  }
+
+  Widget _buildDokumentasiSection() {
+    final bool isP0P1 = _selectedPriority == 'P0' || _selectedPriority == 'P1';
+    final bool hasDoc = _dokumentasiPath != null && _dokumentasiPath!.trim().isNotEmpty;
+
+    // Tampilkan bila priority P0/P1 atau sudah ada dokumen sebelumnya
+    if (!isP0P1 && !hasDoc) {
+      return const SizedBox.shrink();
+    }
+
+    final String fileName = hasDoc ? p.basename(_dokumentasiPath!) : '';
+    final bool isPdf = fileName.toLowerCase().endsWith('.pdf');
+
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.indigo.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.indigoAccent.withOpacity(0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: const [
+                  Icon(Icons.menu_book_rounded, color: AppTheme.accentYellow, size: 18),
+                  SizedBox(width: 8),
+                  Text(
+                    'DOKUMENTASI SOP / INVESTIGASI',
+                    style: TextStyle(
+                      color: AppTheme.accentYellow,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.indigo.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'Khusus P0 & P1',
+                  style: TextStyle(color: Colors.indigoAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Lampirkan dokumen investigasi atau SOP penanganan kendala format PDF atau Word (.DOCX).',
+            style: TextStyle(color: AppTheme.textSecondary, fontSize: 11),
+          ),
+          const SizedBox(height: 12),
+
+          if (hasDoc) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppTheme.cardBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.indigoAccent.withOpacity(0.4)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: isPdf ? Colors.redAccent.withOpacity(0.15) : Colors.blueAccent.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      isPdf ? Icons.picture_as_pdf : Icons.description,
+                      color: isPdf ? Colors.redAccent : Colors.lightBlueAccent,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          fileName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppTheme.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _selectedDokumentasiLocalPath != null
+                              ? 'File baru siap diunggah saat disimpan'
+                              : 'Tersimpan di server',
+                          style: TextStyle(
+                            color: _selectedDokumentasiLocalPath != null ? AppTheme.accentYellow : Colors.tealAccent,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => _openDocument(_dokumentasiPath!),
+                    icon: const Icon(Icons.open_in_new, size: 14),
+                    label: const Text('Buka Dokumen', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.indigoAccent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _pickDocument,
+                  icon: const Icon(Icons.refresh, size: 14),
+                  label: const Text('Ganti', style: TextStyle(fontSize: 11)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.textPrimary,
+                    side: const BorderSide(color: AppTheme.borderNavy),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  onPressed: () {
+                    setState(() {
+                      _dokumentasiPath = null;
+                      _selectedDokumentasiLocalPath = null;
+                    });
+                  },
+                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
+                  tooltip: 'Hapus Dokumen',
+                ),
+              ],
+            ),
+          ] else ...[
+            InkWell(
+              onTap: _pickDocument,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+                decoration: BoxDecoration(
+                  color: AppTheme.cardBg.withOpacity(0.6),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.indigoAccent.withOpacity(0.3),
+                    style: BorderStyle.solid,
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: const [
+                    Icon(Icons.upload_file_rounded, color: AppTheme.accentYellow, size: 22),
+                    SizedBox(width: 10),
+                    Text(
+                      'PILIH FILE DOKUMEN (PDF / DOCX)',
+                      style: TextStyle(
+                        color: AppTheme.accentYellow,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          const Text(
+            '💡 Dokumen bersifat opsional dan tidak akan memengaruhi penghitungan data tidak lengkap.',
+            style: TextStyle(color: AppTheme.textSecondary, fontSize: 10, fontStyle: FontStyle.italic),
+          ),
+        ],
+      ),
     );
   }
 

@@ -231,6 +231,7 @@ class HttpIssueRepository implements IssueRepository {
         request.fields['lama_perbaikan'] = finalIssue.perulanganMasalah.toString();
         request.fields['penyebab'] = finalIssue.penyebab;
         request.fields['priority'] = finalIssue.priority;
+        if (finalIssue.dokumentasi != null) request.fields['dokumentasi'] = finalIssue.dokumentasi!;
         request.fields['month'] = _getMonthString(finalIssue.tgl);
 
         final ext = localPath!.split('.').last.toLowerCase();
@@ -372,6 +373,8 @@ class HttpIssueRepository implements IssueRepository {
       request.fields['perulangan_masalah'] = issue.perulanganMasalah.toString();
       request.fields['lama_perbaikan'] = issue.perulanganMasalah.toString();
       request.fields['penyebab'] = issue.penyebab;
+      request.fields['priority'] = issue.priority;
+      if (issue.dokumentasi != null) request.fields['dokumentasi'] = issue.dokumentasi!;
       request.fields['month'] = _getMonthString(issue.tgl);
 
       final ext = localPath!.split('.').last.toLowerCase();
@@ -624,6 +627,55 @@ class HttpIssueRepository implements IssueRepository {
   }
 
   @override
+  @override
+  Future<String> uploadIssueDokumentasi(int issueId, String filePath) async {
+    final url = '$baseUrl/issues/$issueId/dokumentasi';
+    print('[HttpIssueRepository] Mengirim upload dokumen ke: $url');
+    final ext = filePath.split('.').last.toLowerCase();
+    
+    var request = http.MultipartRequest('POST', Uri.parse(url));
+    request.headers.addAll(_getHeaders());
+
+    MediaType contentType;
+    if (ext == 'pdf') {
+      contentType = MediaType('application', 'pdf');
+    } else if (ext == 'docx') {
+      contentType = MediaType('application', 'vnd.openxmlformats-officedocument.wordprocessingml.document');
+    } else {
+      contentType = MediaType('application', 'octet-stream');
+    }
+
+    request.files.add(await http.MultipartFile.fromPath(
+      'file',
+      filePath,
+      contentType: contentType,
+    ));
+
+    var streamedResponse = await request.send().timeout(const Duration(seconds: 120));
+    var response = await http.Response.fromStream(streamedResponse);
+    print('[HttpIssueRepository] Upload dokumen respons: ${response.statusCode}');
+    if (response.statusCode == 200) {
+      final resJson = json.decode(response.body) as Map<String, dynamic>;
+      final docUrl = resJson['dokumentasi'] as String? ?? '';
+      _invalidateCache();
+      return docUrl;
+    } else {
+      throw Exception('Gagal mengunggah dokumen: ${response.body}');
+    }
+  }
+
+  @override
+  Future<void> deleteIssueDokumentasi(int issueId) async {
+    final url = '$baseUrl/issues/$issueId/dokumentasi';
+    print('[HttpIssueRepository] Menghapus dokumen issue ID: $issueId');
+    final response = await http.delete(Uri.parse(url), headers: _getHeaders()).timeout(const Duration(seconds: 15));
+    if (response.statusCode == 200) {
+      _invalidateCache();
+    } else {
+      throw Exception('Gagal menghapus dokumen: ${response.body}');
+    }
+  }
+
   Future<List<Map<String, String>>> getUniqueIssues() async {
     final List<Issue> all = await getAllIssues();
     final Map<String, Map<String, String>> unique = {};

@@ -41,6 +41,12 @@ class _FakeIssueRepository implements IssueRepository {
 
   @override
   Future<void> updateIssue(Issue issue, {Set<String> syncFields = const {}}) async {}
+
+  @override
+  Future<String> uploadIssueDokumentasi(int issueId, String filePath) async => '';
+
+  @override
+  Future<void> deleteIssueDokumentasi(int issueId) async {}
 }
 
 void main() {

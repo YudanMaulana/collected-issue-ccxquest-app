@@ -1,3 +1,5 @@
+import 'package:url_launcher/url_launcher.dart';
+import 'package:path/path.dart' as p;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -1685,6 +1687,94 @@ class _IssueListScreenState extends State<IssueListScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
+
+                  // Dokumentasi SOP / Investigasi Pill
+                  if (issue.dokumentasi != null && issue.dokumentasi!.trim().isNotEmpty) ...[
+                    InkWell(
+                      onTap: () async {
+                        final rawUrl = issue.dokumentasi!;
+                        final isUrl = rawUrl.startsWith('http://') || rawUrl.startsWith('https://');
+                        final targetUrl = isUrl ? rawUrl : 'https://server.choclatosxquest.web.id/uploads/${p.basename(rawUrl)}';
+                        final uri = Uri.parse(targetUrl);
+                        if (await canLaunchUrl(uri)) {
+                          await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Tidak dapat membuka file dokumen')),
+                          );
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.indigo.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.indigoAccent.withOpacity(0.5), width: 1),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(Icons.description, size: 11, color: Colors.indigoAccent),
+                            SizedBox(width: 4),
+                            Text(
+                              'SOP / Dokumen',
+                              style: TextStyle(
+                                color: Colors.indigoAccent,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            SizedBox(width: 2),
+                            Icon(Icons.open_in_new, size: 9, color: Colors.indigoAccent),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ] else if (issue.priority == 'P0' || issue.priority == 'P1') ...[
+                    InkWell(
+                      onTap: () async {
+                        final updated = await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => IssueFormScreen(
+                              repository: widget.repository,
+                              issue: issue,
+                            ),
+                          ),
+                        );
+                        if (updated == true) {
+                          _loadIssues();
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.amber.withOpacity(0.4), width: 1),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(Icons.upload_file, size: 11, color: AppTheme.accentYellow),
+                            SizedBox(width: 3),
+                            Text(
+                              '+ Upload Dokumen',
+                              style: TextStyle(
+                                color: AppTheme.accentYellow,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
 
                   // Priority Badge
                   if (issue.priority.isNotEmpty) ...[
