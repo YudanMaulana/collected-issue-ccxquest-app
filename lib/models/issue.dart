@@ -27,6 +27,7 @@ class Issue {
   final String kodeIssue; // Unique tracking code
   final String tagDetail; // Detail Tag Issue
   final String priority;
+  final String? dokumentasi;
 
   Issue({
     this.id,
@@ -43,6 +44,7 @@ class Issue {
     String? kodeIssue,
     String? tagDetail,
     String? priority,
+    this.dokumentasi,
   }) : this.tagIssue = tagIssue ?? calculateTag(issue),
        this.kodeIssue = kodeIssue ?? '',
        this.tagDetail = tagDetail ?? '',
@@ -165,6 +167,7 @@ class Issue {
     String? kodeIssue,
     String? tagDetail,
     String? priority,
+    String? dokumentasi,
   }) {
     return Issue(
       id: id ?? this.id,
@@ -181,6 +184,7 @@ class Issue {
       kodeIssue: kodeIssue ?? this.kodeIssue,
       tagDetail: tagDetail ?? this.tagDetail,
       priority: priority ?? this.priority,
+      dokumentasi: dokumentasi ?? this.dokumentasi,
     );
   }
 
@@ -248,6 +252,7 @@ class Issue {
       'kode_issue': kodeIssue,
       'tag_detail': tagDetail,
       'priority': priority,
+      if (dokumentasi != null) 'dokumentasi': dokumentasi,
     };
   }
 
@@ -275,6 +280,7 @@ class Issue {
       kodeIssue: (map['kode_issue'] ?? map['KODE ISSUE'] ?? map['kode_kendala'] ?? '') as String,
       tagDetail: (map['tag_detail'] ?? map['TAG DETAIL'] ?? map['tag_detail_issue'] ?? map['detail_tag_issue'] ?? '') as String,
       priority: (map['priority'] ?? map['PRIORITY'] ?? '') as String,
+      dokumentasi: (map['dokumentasi'] ?? map['DOKUMENTASI']) as String?,
     );
   }
 }
