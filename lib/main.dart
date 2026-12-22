@@ -7,6 +7,7 @@ import 'screens/pin_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/issue_list_screen.dart';
 import 'screens/incomplete_issues_screen.dart';
+import 'screens/ai_chat_screen.dart';
 
 import 'repositories/http_issue_repository.dart';
 
@@ -197,7 +198,44 @@ class _MainAuthGatewayState extends State<MainAuthGateway> {
           ),
         ],
       ),
-      body: IndexedStack(index: _currentIndex, children: _screens),
+      body: Stack(
+        children: [
+          IndexedStack(index: _currentIndex, children: _screens),
+          Positioned(
+            left: 16,
+            bottom: 16,
+            child: FloatingActionButton.extended(
+              heroTag: 'floating_chocolatos_xquest_ai',
+              onPressed: () {
+                final apiUrl = widget.repository is HttpIssueRepository
+                    ? (widget.repository as HttpIssueRepository).baseUrl
+                    : 'https://server.choclatosxquest.web.id/api';
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => AiChatScreen(baseUrl: apiUrl),
+                  ),
+                );
+              },
+              backgroundColor: AppTheme.cardBg,
+              foregroundColor: AppTheme.accentYellow,
+              elevation: 6,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(28),
+                side: const BorderSide(color: AppTheme.accentYellow, width: 1.4),
+              ),
+              icon: const Icon(Icons.auto_awesome, size: 18),
+              label: const Text(
+                'CHOCOLATOS X-QUEST AI',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           border: Border(
