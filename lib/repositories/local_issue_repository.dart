@@ -19,12 +19,13 @@ class LocalIssueRepository implements IssueRepository {
 
     return await openDatabase(
       pathString,
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE issues (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             tgl TEXT NOT NULL,
+            divisi TEXT,
             area TEXT NOT NULL,
             kategori TEXT NOT NULL,
             issue TEXT NOT NULL,
@@ -36,7 +37,11 @@ class LocalIssueRepository implements IssueRepository {
             tag_issue TEXT,
             kode_issue TEXT,
             tag_detail TEXT,
-            priority TEXT
+            priority TEXT,
+            dokumentasi TEXT,
+            device_or_part TEXT,
+            device_type TEXT,
+            penyebab_mode TEXT
           )
         ''');
       },
@@ -61,6 +66,13 @@ class LocalIssueRepository implements IssueRepository {
           try {
             await db.execute('ALTER TABLE issues ADD COLUMN priority TEXT');
           } catch (_) {}
+        }
+        if (oldVersion < 6) {
+          for (final col in ['divisi', 'dokumentasi', 'device_or_part', 'device_type', 'penyebab_mode']) {
+            try {
+              await db.execute('ALTER TABLE issues ADD COLUMN $col TEXT');
+            } catch (_) {}
+          }
         }
       },
     );
@@ -188,8 +200,8 @@ class LocalIssueRepository implements IssueRepository {
         await db.update(
           'issues',
           syncData,
-          where: 'kode_issue = ? AND id != ?',
-          whereArgs: [issue.kodeIssue, issue.id ?? -1],
+          where: "UPPER(TRIM(COALESCE(kode_issue, ''))) = ? AND id != ?",
+          whereArgs: [issue.kodeIssue.trim().toUpperCase(), issue.id ?? -1],
         );
       }
     }

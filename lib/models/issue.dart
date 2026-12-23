@@ -2,24 +2,26 @@ import 'package:intl/intl.dart';
 
 class Issue {
   static const String noNeedEvidenValue = 'NO_NEED_EVIDEN';
+  static const String syncFieldDivisi = 'divisi';
   static const String syncFieldArea = 'area';
   static const String syncFieldKategori = 'kategori';
+  static const String syncFieldDeviceOrPart = 'device_or_part';
   static const String syncFieldIssue = 'issue';
   static const String syncFieldTagIssue = 'tag_issue';
   static const String syncFieldTagDetail = 'tag_detail';
   static const String syncFieldPenanganan = 'penanganan';
   static const String syncFieldPenyebab = 'penyebab';
-  static const String syncFieldStatus = 'status';
   static const String syncFieldEviden = 'evide';
   static const String syncFieldPriority = 'priority';
 
   final int? id;
   final DateTime tgl;
+  final String divisi;
   final String area;
   final String kategori;
   final String issue;
   final String penanganan;
-  final String status; // 'pending' or 'solved'
+  final String status; // 'pending', 'monitoring', or 'solved'
   final int perulanganMasalah;
   final String penyebab;
   final String? evide; // URL or local path
@@ -28,10 +30,14 @@ class Issue {
   final String tagDetail; // Detail Tag Issue
   final String priority;
   final String? dokumentasi;
+  final String deviceOrPart;
+  final String deviceType; // 'Device' or 'Part'
+  final String penyebabMode; // 'new' or 'sync'
 
   Issue({
     this.id,
     required this.tgl,
+    String? divisi,
     required this.area,
     required this.kategori,
     required this.issue,
@@ -45,10 +51,17 @@ class Issue {
     String? tagDetail,
     String? priority,
     this.dokumentasi,
-  }) : this.tagIssue = tagIssue ?? calculateTag(issue),
+    String? deviceOrPart,
+    String? deviceType,
+    String? penyebabMode,
+  }) : this.divisi = (divisi == null || divisi.trim().isEmpty) ? 'Chocolatos X-Quest' : divisi.trim(),
+       this.tagIssue = tagIssue ?? calculateTag(issue),
        this.kodeIssue = kodeIssue ?? '',
        this.tagDetail = tagDetail ?? '',
-       this.priority = priority ?? '';
+       this.priority = priority ?? '',
+       this.deviceOrPart = deviceOrPart ?? '',
+       this.deviceType = deviceType ?? '',
+       this.penyebabMode = (penyebabMode == null || penyebabMode.trim().isEmpty) ? 'new' : penyebabMode.trim();
 
   bool get isNoNeedEviden {
     final normalized = evide?.trim().toUpperCase().replaceAll(' ', '_');
@@ -79,7 +92,7 @@ class Issue {
   static String calculateTag(String issueDesc) {
     if (issueDesc.isEmpty) return 'Lain-lain';
     final desc = issueDesc.toLowerCase();
-    
+
     // 1. Koneksi Jaringan
     if (RegExp(r'wifi|internet|\bip\b|connect|koneksi|\blan\b|\bwol\b|delay|web|\bcctv\b|lokal|unregist|guide\s+app|sinkron').hasMatch(desc)) {
       return "Koneksi Jaringan";
@@ -116,7 +129,7 @@ class Issue {
     if (RegExp(r'ac|power|kabel|listrik|ups|panel|daya|psu').hasMatch(desc)) {
       return "Listrik AC";
     }
-    
+
     return "Lain-lain";
   }
 
@@ -130,7 +143,6 @@ class Issue {
   // Parse TGL string to DateTime
   static DateTime parseTgl(String tglStr) {
     try {
-      // monday, 08 December 2025 or Tuesday, 9 December 2025
       final cleaned = tglStr.replaceAll(RegExp(r'\s+'), ' ').trim();
       return DateFormat('EEEE, dd MMMM yyyy').parse(cleaned);
     } catch (e) {
@@ -155,6 +167,7 @@ class Issue {
   Issue copyWith({
     int? id,
     DateTime? tgl,
+    String? divisi,
     String? area,
     String? kategori,
     String? issue,
@@ -168,10 +181,14 @@ class Issue {
     String? tagDetail,
     String? priority,
     String? dokumentasi,
+    String? deviceOrPart,
+    String? deviceType,
+    String? penyebabMode,
   }) {
     return Issue(
       id: id ?? this.id,
       tgl: tgl ?? this.tgl,
+      divisi: divisi ?? this.divisi,
       area: area ?? this.area,
       kategori: kategori ?? this.kategori,
       issue: issue ?? this.issue,
@@ -185,6 +202,9 @@ class Issue {
       tagDetail: tagDetail ?? this.tagDetail,
       priority: priority ?? this.priority,
       dokumentasi: dokumentasi ?? this.dokumentasi,
+      deviceOrPart: deviceOrPart ?? this.deviceOrPart,
+      deviceType: deviceType ?? this.deviceType,
+      penyebabMode: penyebabMode ?? this.penyebabMode,
     );
   }
 
@@ -206,14 +226,16 @@ class Issue {
 
   Issue copySyncFieldsFrom(Issue source, Set<String> syncFields) {
     return copyWith(
+      divisi: syncFields.contains(syncFieldDivisi) ? source.divisi : divisi,
       area: syncFields.contains(syncFieldArea) ? source.area : area,
       kategori: syncFields.contains(syncFieldKategori) ? source.kategori : kategori,
+      deviceOrPart: syncFields.contains(syncFieldDeviceOrPart) ? source.deviceOrPart : deviceOrPart,
+      deviceType: syncFields.contains(syncFieldDeviceOrPart) ? source.deviceType : deviceType,
       issue: syncFields.contains(syncFieldIssue) ? source.issue : issue,
       tagIssue: syncFields.contains(syncFieldTagIssue) ? source.tagIssue : tagIssue,
       tagDetail: syncFields.contains(syncFieldTagDetail) ? source.tagDetail : tagDetail,
       penanganan: syncFields.contains(syncFieldPenanganan) ? source.penanganan : penanganan,
       penyebab: syncFields.contains(syncFieldPenyebab) ? source.penyebab : penyebab,
-      status: syncFields.contains(syncFieldStatus) ? source.status : status,
       evide: syncFields.contains(syncFieldEviden) ? source.evide : evide,
       priority: syncFields.contains(syncFieldPriority) ? source.priority : priority,
     );
@@ -221,14 +243,18 @@ class Issue {
 
   Map<String, dynamic> buildSyncUpdateMap(Set<String> syncFields) {
     final data = <String, dynamic>{};
+    if (syncFields.contains(syncFieldDivisi)) data['divisi'] = divisi;
     if (syncFields.contains(syncFieldArea)) data['area'] = area;
     if (syncFields.contains(syncFieldKategori)) data['kategori'] = kategori;
+    if (syncFields.contains(syncFieldDeviceOrPart)) {
+      data['device_or_part'] = deviceOrPart;
+      data['device_type'] = deviceType;
+    }
     if (syncFields.contains(syncFieldIssue)) data['issue'] = issue;
     if (syncFields.contains(syncFieldTagIssue)) data['tag_issue'] = tagIssue;
     if (syncFields.contains(syncFieldTagDetail)) data['tag_detail'] = tagDetail;
     if (syncFields.contains(syncFieldPenanganan)) data['penanganan'] = penanganan;
     if (syncFields.contains(syncFieldPenyebab)) data['penyebab'] = penyebab;
-    if (syncFields.contains(syncFieldStatus)) data['status'] = status;
     if (syncFields.contains(syncFieldEviden)) data['evide'] = evide;
     if (syncFields.contains(syncFieldPriority)) data['priority'] = priority;
     return data;
@@ -240,6 +266,7 @@ class Issue {
     return {
       if (id != null) 'id': id,
       'tgl': tgl.toIso8601String(),
+      'divisi': divisi,
       'area': area,
       'kategori': kategori,
       'issue': issue,
@@ -252,22 +279,26 @@ class Issue {
       'kode_issue': kodeIssue,
       'tag_detail': tagDetail,
       'priority': priority,
+      'device_or_part': deviceOrPart,
+      'device_type': deviceType,
+      'penyebab_mode': penyebabMode,
       if (dokumentasi != null) 'dokumentasi': dokumentasi,
     };
   }
 
   factory Issue.fromMap(Map<String, dynamic> map) {
     final issueText = (map['issue'] ?? map['ISSUE/KENDALA'] ?? map['ISSUE\/KENDALA'] ?? '') as String;
-    
+
     // Parse perulangan_masalah with legacy fallback to lama_perbaikan and LAMA PERBAIKAN
     final rawPerulangan = map['perulangan_masalah'] ?? map['lama_perbaikan'] ?? map['LAMA PERBAIKAN'] ?? 1;
-    final int parsedPerulangan = rawPerulangan is int 
-        ? rawPerulangan 
+    final int parsedPerulangan = rawPerulangan is int
+        ? rawPerulangan
         : int.tryParse(rawPerulangan.toString().replaceAll(RegExp(r'\D'), '')) ?? 1;
 
     return Issue(
       id: map['id'] as int?,
       tgl: map['tgl'] != null ? DateTime.parse(map['tgl'] as String) : DateTime.now(),
+      divisi: (map['divisi'] ?? 'Chocolatos X-Quest') as String?,
       area: (map['area'] ?? map['AREA'] ?? '') as String,
       kategori: (map['kategori'] ?? map['KATEGORI'] ?? '') as String,
       issue: issueText,
@@ -281,6 +312,9 @@ class Issue {
       tagDetail: (map['tag_detail'] ?? map['TAG DETAIL'] ?? map['tag_detail_issue'] ?? map['detail_tag_issue'] ?? '') as String,
       priority: (map['priority'] ?? map['PRIORITY'] ?? '') as String,
       dokumentasi: (map['dokumentasi'] ?? map['DOKUMENTASI']) as String?,
+      deviceOrPart: (map['device_or_part'] ?? '') as String?,
+      deviceType: (map['device_type'] ?? '') as String?,
+      penyebabMode: (map['penyebab_mode'] ?? 'new') as String?,
     );
   }
 }

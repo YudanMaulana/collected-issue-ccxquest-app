@@ -219,12 +219,16 @@ class HttpIssueRepository implements IssueRepository {
         request.headers.addAll(_getHeaders());
         
         request.fields['tgl'] = finalIssue.tgl.toIso8601String();
+        request.fields['divisi'] = finalIssue.divisi;
         request.fields['area'] = finalIssue.area;
         request.fields['kategori'] = finalIssue.kategori;
         request.fields['kode_issue'] = finalIssue.kodeIssue;
         request.fields['issue'] = finalIssue.issue;
         request.fields['tag_issue'] = finalIssue.tagIssue;
         request.fields['tag_detail'] = finalIssue.tagDetail;
+        request.fields['device_or_part'] = finalIssue.deviceOrPart;
+        request.fields['device_type'] = finalIssue.deviceType;
+        request.fields['penyebab_mode'] = finalIssue.penyebabMode;
         request.fields['penanganan'] = finalIssue.penanganan;
         request.fields['status'] = finalIssue.status;
         request.fields['perulangan_masalah'] = finalIssue.perulanganMasalah.toString();
@@ -324,21 +328,8 @@ class HttpIssueRepository implements IssueRepository {
         throw Exception('Tidak bisa update issue tanpa ID.');
       }
 
-      // Edit utama tetap hanya mengubah baris issue yang dibuka.
-      await _sendIssueUpdate(issue);
-
-      if (syncFields.isNotEmpty && issue.kodeIssue.trim().isNotEmpty) {
-        final localIssues = await _localCache.getAllIssues();
-        final sameCodeIssues = localIssues.where((item) {
-          return item.id != issue.id &&
-              item.kodeIssue.trim().toUpperCase() == issue.kodeIssue.trim().toUpperCase();
-        }).toList();
-
-        for (final sibling in sameCodeIssues) {
-          final syncedIssue = sibling.copySyncFieldsFrom(issue, syncFields);
-          await _sendIssueUpdate(syncedIssue);
-        }
-      }
+      // Kirim update utama beserta daftar sync_fields agar server memperbarui seluruh baris dengan kode_issue yang sama.
+      await _sendIssueUpdate(issue, syncFields: syncFields);
     } catch (e) {
       print('[HttpIssueRepository EXCEPTION] Gagal memperbarui data ke server: $e');
       print('[HttpIssueRepository OFFLINE] Fallback sukses offline. Perubahan tersimpan secara lokal.');
@@ -346,7 +337,7 @@ class HttpIssueRepository implements IssueRepository {
     }
   }
 
-  Future<void> _sendIssueUpdate(Issue issue) async {
+  Future<void> _sendIssueUpdate(Issue issue, {Set<String> syncFields = const {}}) async {
     final targetId = issue.id;
     if (targetId == null) {
       throw Exception('Tidak bisa update issue tanpa ID.');
@@ -362,12 +353,16 @@ class HttpIssueRepository implements IssueRepository {
       request.headers.addAll(_getHeaders());
 
       request.fields['tgl'] = issue.tgl.toIso8601String();
+      request.fields['divisi'] = issue.divisi;
       request.fields['area'] = issue.area;
       request.fields['kategori'] = issue.kategori;
       request.fields['kode_issue'] = issue.kodeIssue;
       request.fields['issue'] = issue.issue;
       request.fields['tag_issue'] = issue.tagIssue;
       request.fields['tag_detail'] = issue.tagDetail;
+      request.fields['device_or_part'] = issue.deviceOrPart;
+      request.fields['device_type'] = issue.deviceType;
+      request.fields['penyebab_mode'] = issue.penyebabMode;
       request.fields['penanganan'] = issue.penanganan;
       request.fields['status'] = issue.status;
       request.fields['perulangan_masalah'] = issue.perulanganMasalah.toString();
@@ -376,6 +371,9 @@ class HttpIssueRepository implements IssueRepository {
       request.fields['priority'] = issue.priority;
       if (issue.dokumentasi != null) request.fields['dokumentasi'] = issue.dokumentasi!;
       request.fields['month'] = _getMonthString(issue.tgl);
+      if (syncFields.isNotEmpty) {
+        request.fields['sync_fields'] = json.encode(syncFields.toList());
+      }
 
       final ext = localPath!.split('.').last.toLowerCase();
       final isVideo = ext == 'mp4' || ext == 'mov' || ext == 'avi' || ext == 'mkv' || ext == 'webm' || ext == '3gp';
@@ -403,6 +401,9 @@ class HttpIssueRepository implements IssueRepository {
     bodyMap.remove('id');
     bodyMap['month'] = _getMonthString(issue.tgl);
     bodyMap['lama_perbaikan'] = issue.perulanganMasalah; // Backward compatibility
+    if (syncFields.isNotEmpty) {
+      bodyMap['sync_fields'] = syncFields.toList();
+    }
 
     final response = await http.put(
       Uri.parse(url),
@@ -704,6 +705,45 @@ class HttpIssueRepository implements IssueRepository {
       return months[date.month - 1];
     }
     return 'JAN';
+  }
+
+  Future<List<Map<String, String>>> getDevicesParts() async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/devices-parts'), headers: _getHeaders())
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode == 200) {
+        final List<dynamic> list = json.decode(response.body) as List<dynamic>;
+        return list
+            .map((e) => {
+                  'name': (e['name'] ?? '').toString(),
+                  'type': (e['type'] ?? 'Device').toString(),
+                })
+            .where((e) => e['name']!.isNotEmpty)
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  Future<Map<String, String>?> createDevicePart(String name, String type) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/devices-parts'),
+            headers: _getHeaders(isJson: true),
+            body: json.encode({'name': name.trim(), 'type': type == 'Part' ? 'Part' : 'Device'}),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = json.decode(response.body) as Map<String, dynamic>;
+        return {
+          'name': (data['name'] ?? name).toString(),
+          'type': (data['type'] ?? type).toString(),
+        };
+      }
+    } catch (_) {}
+    return null;
   }
 
   @override

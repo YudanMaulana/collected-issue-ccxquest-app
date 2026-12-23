@@ -67,6 +67,29 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
   bool _isLoadingUniqueIssues = false;
   String _currentKodeIssue = '';
 
+  String _selectedDivisi = 'Chocolatos X-Quest';
+  String _selectedDeviceOrPart = '';
+  String _selectedDeviceType = '';
+  String _penyebabMode = 'new';
+
+  final List<String> _divisis = const [
+    'Chocolatos X-Quest',
+    'Merchandise Store',
+    'Chocolatos Cafe',
+  ];
+
+  List<Map<String, String>> _devicesParts = [
+    {'name': 'Mini PC #1 Totem', 'type': 'Device'},
+    {'name': 'PC Main Server', 'type': 'Device'},
+    {'name': 'Router Dual Band Cafe', 'type': 'Device'},
+    {'name': 'PC Kasir / POS Merchandise', 'type': 'Device'},
+    {'name': 'Scanner Barcode Pintu', 'type': 'Device'},
+    {'name': 'LED Panel / Module Videotron', 'type': 'Part'},
+    {'name': 'Lampu Spotlight Display', 'type': 'Part'},
+    {'name': 'LED Strap Tangga', 'type': 'Part'},
+    {'name': 'Kursi Pengunjung Cafe', 'type': 'Part'},
+  ];
+
   final List<String> _areas = [
     'ALL WAHANA',
     'INNOVATION STATION',
@@ -107,14 +130,15 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
   ];
   final List<MapEntry<String, String>> _syncableFields = const [
     MapEntry(Issue.syncFieldPriority, 'Sinkron Priority'),
+    MapEntry(Issue.syncFieldDivisi, 'Sinkron Divisi'),
     MapEntry(Issue.syncFieldArea, 'Sinkron Area'),
+    MapEntry(Issue.syncFieldDeviceOrPart, 'Sinkron Device / Part'),
     MapEntry(Issue.syncFieldIssue, 'Sinkron Issue'),
     MapEntry(Issue.syncFieldKategori, 'Sinkron Kategori'),
     MapEntry(Issue.syncFieldTagIssue, 'Sinkron Tag'),
     MapEntry(Issue.syncFieldTagDetail, 'Sinkron Tag Detail'),
     MapEntry(Issue.syncFieldPenyebab, 'Sinkron Penyebab'),
     MapEntry(Issue.syncFieldPenanganan, 'Sinkron Penanganan'),
-    MapEntry(Issue.syncFieldStatus, 'Sinkron Status'),
     MapEntry(Issue.syncFieldEviden, 'Sinkron Eviden'),
   ];
 
@@ -226,6 +250,17 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
     _evidencePath = widget.issue?.evide;
     _dokumentasiPath = widget.issue?.dokumentasi; // Only keep evidence for edits, not duplicates
     _currentKodeIssue = sourceIssue?.kodeIssue ?? ''; // Copied for duplicates too!
+    _selectedDivisi = _divisis.contains(sourceIssue?.divisi) ? sourceIssue!.divisi : 'Chocolatos X-Quest';
+    _selectedDeviceOrPart = sourceIssue?.deviceOrPart ?? '';
+    _selectedDeviceType = sourceIssue?.deviceType ?? '';
+    if (_selectedDeviceOrPart.isNotEmpty &&
+        !_devicesParts.any((d) => d['name'] == _selectedDeviceOrPart)) {
+      _devicesParts.add({
+        'name': _selectedDeviceOrPart,
+        'type': _selectedDeviceType.isNotEmpty ? _selectedDeviceType : 'Device',
+      });
+    }
+    _penyebabMode = sourceIssue?.penyebabMode ?? 'new';
 
     final String issueTag = sourceIssue?.tagIssue ?? '';
     final String autoTagPreview = Issue.calculateTag(_issueController.text.trim());
@@ -235,6 +270,81 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
     _selectedTagIssue = issueTag.isEmpty || issueTag == autoTagPreview ? 'Auto' : issueTag;
 
     _loadUniqueIssues();
+    _loadDevicesParts();
+  }
+
+  Future<void> _loadDevicesParts() async {
+    if (widget.repository is HttpIssueRepository) {
+      final list = await (widget.repository as HttpIssueRepository).getDevicesParts();
+      if (list.isNotEmpty && mounted) {
+        setState(() {
+          for (final item in list) {
+            if (!_devicesParts.any((d) => d['name']!.toLowerCase() == item['name']!.toLowerCase())) {
+              _devicesParts.add(item);
+            }
+          }
+        });
+      }
+    }
+  }
+
+  Future<void> _showAddDevicePartDialog() async {
+    final nameCtrl = TextEditingController();
+    String selectedType = 'Device';
+    final created = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          backgroundColor: AppTheme.cardBg,
+          title: const Text('Tambah Device / Part Baru'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(hintText: 'Contoh: LED Strap Tangga'),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: selectedType,
+                items: const [
+                  DropdownMenuItem(value: 'Device', child: Text('Device (Komputer / Mesin)')),
+                  DropdownMenuItem(value: 'Part', child: Text('Part (Lampu / LED / Kursi)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setLocal(() => selectedType = v);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            ElevatedButton(
+              onPressed: () async {
+                final clean = nameCtrl.text.trim();
+                if (clean.isEmpty) return;
+                Map<String, String>? saved;
+                if (widget.repository is HttpIssueRepository) {
+                  saved = await (widget.repository as HttpIssueRepository).createDevicePart(clean, selectedType);
+                }
+                Navigator.pop(ctx, saved ?? {'name': clean, 'type': selectedType});
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    if (created != null && mounted) {
+      setState(() {
+        if (!_devicesParts.any((d) => d['name']!.toLowerCase() == created['name']!.toLowerCase())) {
+          _devicesParts.add(created);
+        }
+        _selectedDeviceOrPart = created['name']!;
+        _selectedDeviceType = created['type']!;
+      });
+    }
   }
 
   List<String> get _previousTagDetailsInSelectedArea {
@@ -445,7 +555,8 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
     final issue = Issue(
       id: widget.issue?.id,
       tgl: _selectedDate,
-      area: _selectedArea,
+      divisi: _selectedDivisi,
+      area: _selectedDivisi == 'Chocolatos X-Quest' ? _selectedArea : '',
       kategori: _selectedKategori,
       issue: _issueController.text.trim(),
       penanganan: _penangananController.text.trim(),
@@ -460,6 +571,9 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
       tagDetail: _tagDetailController.text.trim(),
       priority: _selectedPriority,
       dokumentasi: _dokumentasiPath,
+      deviceOrPart: _selectedDeviceOrPart,
+      deviceType: _selectedDeviceType,
+      penyebabMode: _penyebabMode,
     );
 
     try {
@@ -556,10 +670,10 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  const Text('AREA', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                  const Text('DIVISI (2027)', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   _buildSyncOutline(
-                    Issue.syncFieldArea,
+                    Issue.syncFieldDivisi,
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       decoration: BoxDecoration(
@@ -569,27 +683,52 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
                       ),
                       child: DropdownButtonFormField<String>(
                         decoration: const InputDecoration(border: InputBorder.none, filled: false),
-                        value: _selectedArea,
-                        items: _areas.map((a) {
-                          return DropdownMenuItem(value: a, child: Text(a));
-                        }).toList(),
+                        value: _selectedDivisi,
+                        items: _divisis.map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(),
                         onChanged: (val) {
-                          if (val != null) {
-                            setState(() {
-                              _selectedArea = val;
-                              _selectedLegacyCode = null;
-                              if (_isDuplicateMode) {
-                                _currentKodeIssue = '';
-                                _issueController.clear();
-                                _penyebabController.clear();
-                              }
-                            });
-                          }
+                          if (val != null) setState(() => _selectedDivisi = val);
                         },
                       ),
                     ),
                   ),
                   const SizedBox(height: 20),
+
+                  if (_selectedDivisi == 'Chocolatos X-Quest') ...[
+                    const Text('AREA', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    _buildSyncOutline(
+                      Issue.syncFieldArea,
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: AppTheme.secondaryNavy.withOpacity(0.5),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppTheme.borderNavy),
+                        ),
+                        child: DropdownButtonFormField<String>(
+                          decoration: const InputDecoration(border: InputBorder.none, filled: false),
+                          value: _selectedArea,
+                          items: _areas.map((a) {
+                            return DropdownMenuItem(value: a, child: Text(a));
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() {
+                                _selectedArea = val;
+                                _selectedLegacyCode = null;
+                                if (_isDuplicateMode) {
+                                  _currentKodeIssue = '';
+                                  _issueController.clear();
+                                  _penyebabController.clear();
+                                }
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
 
                   // Category & Status row
                   Row(
@@ -633,33 +772,80 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
                           children: [
                             const Text('STATUS PERBAIKAN', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
                             const SizedBox(height: 8),
-                            _buildSyncOutline(
-                              Issue.syncFieldStatus,
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 16),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.secondaryNavy.withOpacity(0.5),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: AppTheme.borderNavy),
-                                ),
-                                child: DropdownButtonFormField<String>(
-                                  decoration: const InputDecoration(border: InputBorder.none, filled: false),
-                                  value: _selectedStatus,
-                                  items: _statuses.map((s) {
-                                    return DropdownMenuItem(value: s, child: Text(s.toUpperCase()));
-                                  }).toList(),
-                                  onChanged: (val) {
-                                    if (val != null) {
-                                      setState(() => _selectedStatus = val);
-                                    }
-                                  },
-                                ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              decoration: BoxDecoration(
+                                color: AppTheme.secondaryNavy.withOpacity(0.5),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppTheme.borderNavy),
+                              ),
+                              child: DropdownButtonFormField<String>(
+                                decoration: const InputDecoration(border: InputBorder.none, filled: false),
+                                value: _selectedStatus,
+                                items: _statuses.map((s) {
+                                  return DropdownMenuItem(value: s, child: Text(s.toUpperCase()));
+                                }).toList(),
+                                onChanged: (val) {
+                                  if (val != null) {
+                                    setState(() => _selectedStatus = val);
+                                  }
+                                },
                               ),
                             ),
                           ],
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Device / Part (2027)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'DEVICE / PART${_selectedDeviceType.isNotEmpty ? ' ($_selectedDeviceType)' : ''}',
+                        style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      TextButton.icon(
+                        onPressed: _showAddDevicePartDialog,
+                        icon: const Icon(Icons.add, size: 16, color: AppTheme.accentYellow),
+                        label: const Text('Tambah Baru', style: TextStyle(color: AppTheme.accentYellow, fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                  _buildSyncOutline(
+                    Issue.syncFieldDeviceOrPart,
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(
+                        color: AppTheme.secondaryNavy.withOpacity(0.5),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.borderNavy),
+                      ),
+                      child: DropdownButtonFormField<String>(
+                        decoration: const InputDecoration(border: InputBorder.none, filled: false),
+                        value: _selectedDeviceOrPart.isEmpty ? '' : _selectedDeviceOrPart,
+                        isExpanded: true,
+                        items: [
+                          const DropdownMenuItem(value: '', child: Text('-- Pilih Device / Part (Opsional) --')),
+                          ..._devicesParts.map((dp) => DropdownMenuItem(
+                                value: dp['name']!,
+                                child: Text('${dp['name']} [${dp['type']}]', overflow: TextOverflow.ellipsis),
+                              )),
+                        ],
+                        onChanged: (val) {
+                          setState(() {
+                            _selectedDeviceOrPart = val ?? '';
+                            final found = _devicesParts.firstWhere(
+                              (d) => d['name'] == _selectedDeviceOrPart,
+                              orElse: () => {'type': ''},
+                            );
+                            _selectedDeviceType = found['type'] ?? '';
+                          });
+                        },
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 20),
 
@@ -1162,6 +1348,22 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
                       maxLines: 2,
                       decoration: const InputDecoration(hintText: 'Penyebab terjadinya kendala'),
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Penyebab Baru (Opsi 2)', style: TextStyle(fontSize: 11)),
+                        selected: _penyebabMode != 'sync',
+                        onSelected: (_) => setState(() => _penyebabMode = 'new'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Sinkron Semua Log (Opsi 1)', style: TextStyle(fontSize: 11)),
+                        selected: _penyebabMode == 'sync',
+                        onSelected: (_) => setState(() => _penyebabMode = 'sync'),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 20),
 
