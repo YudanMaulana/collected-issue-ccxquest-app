@@ -53,7 +53,7 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
   final _tagDetailController = TextEditingController();
   final Map<String, Future<Uint8List?>> _networkImageFutureCache = {};
   
-  String? _evidencePath;
+  List<String> _evidencePaths = [];
   String? _dokumentasiPath;
   String? _selectedDokumentasiLocalPath;
   bool _isSaving = false;
@@ -247,7 +247,7 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
     _selectedPriority = sourceIssue?.priority ?? '';
     _penangananController.text = widget.issue?.penanganan ?? ''; // Exclude duplicateFrom.penanganan, start new empty!
     _tagDetailController.text = sourceIssue?.tagDetail ?? '';
-    _evidencePath = widget.issue?.evide;
+    _evidencePaths = Issue.parseEvidenceList(widget.issue?.evide);
     _dokumentasiPath = widget.issue?.dokumentasi; // Only keep evidence for edits, not duplicates
     _currentKodeIssue = sourceIssue?.kodeIssue ?? ''; // Copied for duplicates too!
     _selectedDivisi = _divisis.contains(sourceIssue?.divisi) ? sourceIssue!.divisi : 'Chocolatos X-Quest';
@@ -420,24 +420,46 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
     }
   }
 
+  Future<String> _copyPickedMediaToAppDir(String srcPath, [int offset = 0]) async {
+    final appDocDir = await getApplicationDocumentsDirectory();
+    final kode = _currentKodeIssue.isNotEmpty ? _currentKodeIssue : 'CI000';
+    final formattedDate = DateFormat('yyyyMMdd').format(_selectedDate);
+    final stamp = (DateTime.now().millisecondsSinceEpoch + offset).toString();
+    final uniqueId = stamp.substring(stamp.length - 5);
+    final fileName = '${kode}_${formattedDate}_${uniqueId}_${offset}${p.extension(srcPath)}';
+    final savedFile = await File(srcPath).copy('${appDocDir.path}/$fileName');
+    return savedFile.path;
+  }
+
+  void _appendEvidencePaths(List<String> paths) {
+    if (paths.isEmpty) return;
+    setState(() {
+      final filtered = _evidencePaths.where((e) => !Issue.isNoNeedToken(e)).toList();
+      for (final pth in paths) {
+        if (!filtered.contains(pth)) filtered.add(pth);
+      }
+      _evidencePaths = filtered;
+    });
+  }
+
   Future<void> _pickImage(ImageSource source) async {
     try {
       final picker = ImagePicker();
+      if (source == ImageSource.gallery) {
+        final pickedFiles = await picker.pickMultiImage(imageQuality: 85);
+        if (pickedFiles.isNotEmpty) {
+          final saved = <String>[];
+          for (var i = 0; i < pickedFiles.length; i++) {
+            saved.add(await _copyPickedMediaToAppDir(pickedFiles[i].path, i));
+          }
+          _appendEvidencePaths(saved);
+        }
+        return;
+      }
       final pickedFile = await picker.pickImage(source: source, imageQuality: 85);
-      
       if (pickedFile != null) {
-        final appDocDir = await getApplicationDocumentsDirectory();
-        
-        final kode = _currentKodeIssue.isNotEmpty ? _currentKodeIssue : 'CI000';
-        final formattedDate = DateFormat('yyyyMMdd').format(_selectedDate);
-        final uniqueId = DateTime.now().millisecondsSinceEpoch.toString().substring(10); // Short unique code to prevent file system conflicts
-        final fileName = '${kode}_${formattedDate}_$uniqueId${p.extension(pickedFile.path)}';
-        
-        final savedFile = await File(pickedFile.path).copy('${appDocDir.path}/$fileName');
-        
-        setState(() {
-          _evidencePath = savedFile.path;
-        });
+        final saved = await _copyPickedMediaToAppDir(pickedFile.path);
+        _appendEvidencePaths([saved]);
       }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -450,20 +472,9 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
     try {
       final picker = ImagePicker();
       final pickedFile = await picker.pickVideo(source: source);
-      
       if (pickedFile != null) {
-        final appDocDir = await getApplicationDocumentsDirectory();
-        
-        final kode = _currentKodeIssue.isNotEmpty ? _currentKodeIssue : 'CI000';
-        final formattedDate = DateFormat('yyyyMMdd').format(_selectedDate);
-        final uniqueId = DateTime.now().millisecondsSinceEpoch.toString().substring(10);
-        final fileName = '${kode}_${formattedDate}_$uniqueId${p.extension(pickedFile.path)}';
-        
-        final savedFile = await File(pickedFile.path).copy('${appDocDir.path}/$fileName');
-        
-        setState(() {
-          _evidencePath = savedFile.path;
-        });
+        final saved = await _copyPickedMediaToAppDir(pickedFile.path);
+        _appendEvidencePaths([saved]);
       }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -486,7 +497,7 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
             children: [
               ListTile(
                 leading: const Icon(Icons.camera_alt, color: AppTheme.accentYellow),
-                title: const Text('Ambil Foto (Camera)'),
+                title: const Text('Tambah Foto (Camera)'),
                 onTap: () {
                   Navigator.pop(context);
                   _pickImage(ImageSource.camera);
@@ -494,7 +505,7 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.photo_library, color: AppTheme.accentYellow),
-                title: const Text('Pilih dari Galeri/Browser'),
+                title: const Text('Tambah Foto dari Galeri (Bisa > 1)'),
                 onTap: () {
                   Navigator.pop(context);
                   _pickImage(ImageSource.gallery);
@@ -502,7 +513,7 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.videocam, color: AppTheme.accentYellow),
-                title: const Text('Ambil Video (Camera)'),
+                title: const Text('Tambah Video (Camera)'),
                 onTap: () {
                   Navigator.pop(context);
                   _pickVideo(ImageSource.camera);
@@ -510,20 +521,20 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.video_library, color: AppTheme.accentYellow),
-                title: const Text('Pilih Video dari Galeri'),
+                title: const Text('Tambah Video dari Galeri'),
                 onTap: () {
                   Navigator.pop(context);
                   _pickVideo(ImageSource.gallery);
                 },
               ),
-              if (_evidencePath != null)
+              if (_evidencePaths.isNotEmpty)
                 ListTile(
                   leading: const Icon(Icons.delete, color: Colors.redAccent),
-                  title: const Text('Hapus Eviden'),
+                  title: const Text('Hapus Semua Eviden'),
                   onTap: () {
                     Navigator.pop(context);
                     setState(() {
-                      _evidencePath = null;
+                      _evidencePaths = [];
                     });
                   },
                 ),
@@ -534,7 +545,7 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   setState(() {
-                    _evidencePath = Issue.noNeedEvidenValue;
+                    _evidencePaths = [Issue.noNeedEvidenValue];
                   });
                 },
               ),
@@ -563,7 +574,7 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
       status: _selectedStatus,
       perulanganMasalah: widget.issue?.perulanganMasalah ?? widget.duplicateFrom?.perulanganMasalah ?? 1,
       penyebab: _penyebabController.text.trim(),
-      evide: _evidencePath,
+      evide: Issue.serializeEvidenceList(_evidencePaths),
       tagIssue: _selectedTagIssue == 'Auto'
           ? Issue.calculateTag(_issueController.text.trim())
           : _selectedTagIssue,
@@ -1064,11 +1075,7 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
                                                 _selectedStatus = _statuses.first; // default to 'pending'
                                                 
                                                 final String legacyEvide = selected['evide'] ?? '';
-                                                if (legacyEvide.isNotEmpty && legacyEvide.toLowerCase() != 'null') {
-                                                  _evidencePath = legacyEvide;
-                                                } else {
-                                                  _evidencePath = null;
-                                                }
+                                                _evidencePaths = Issue.parseEvidenceList(legacyEvide);
 
                                                 final String legacyKategori = selected['kategori'] ?? '';
                                                 if (legacyKategori.isNotEmpty) {
@@ -1415,14 +1422,14 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        _evidencePath != null &&
-                                (_evidencePath!.toLowerCase().endsWith('.mp4') ||
-                                    _evidencePath!.toLowerCase().endsWith('.mov') ||
-                                    _evidencePath!.toLowerCase().endsWith('.avi') ||
-                                    _evidencePath!.toLowerCase().endsWith('.mkv') ||
-                                    _evidencePath!.toLowerCase().endsWith('.webm') ||
-                                    _evidencePath!.toLowerCase().endsWith('.3gp'))
-                            ? 'Uploading video file. This might take a few moments...'
+                        _evidencePaths.any((pth) =>
+                                pth.toLowerCase().endsWith('.mp4') ||
+                                pth.toLowerCase().endsWith('.mov') ||
+                                pth.toLowerCase().endsWith('.avi') ||
+                                pth.toLowerCase().endsWith('.mkv') ||
+                                pth.toLowerCase().endsWith('.webm') ||
+                                pth.toLowerCase().endsWith('.3gp'))
+                            ? 'Uploading video / evidence files. Please wait...'
                             : 'Saving issue details...',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
@@ -1683,9 +1690,179 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
     );
   }
 
+  Widget _buildSingleEvidenceCard(String evPath, int index) {
+    final isUrl = evPath.startsWith('http://') || evPath.startsWith('https://');
+    final resolvedUrl = isUrl ? _resolveEvidenceUrl(evPath) : evPath;
+    final lowerPath = evPath.toLowerCase();
+
+    bool isLocalFileExists = false;
+    if (!isUrl) {
+      try {
+        isLocalFileExists = File(evPath).existsSync();
+      } catch (_) {
+        isLocalFileExists = false;
+      }
+    }
+
+    final isGoogleDrive = lowerPath.contains('drive.google.com') || lowerPath.contains('docs.google.com');
+    final isVideo = lowerPath.endsWith('.mp4') ||
+        lowerPath.endsWith('.mov') ||
+        lowerPath.endsWith('.avi') ||
+        lowerPath.endsWith('.mkv') ||
+        lowerPath.endsWith('.webm') ||
+        lowerPath.endsWith('.3gp');
+    final isImage = (lowerPath.endsWith('.jpg') ||
+            lowerPath.endsWith('.jpeg') ||
+            lowerPath.endsWith('.png') ||
+            lowerPath.endsWith('.gif') ||
+            lowerPath.endsWith('.webp') ||
+            lowerPath.contains('supabase.co/storage/v1/object/public') ||
+            lowerPath.contains('firebasestorage.googleapis.com')) &&
+        !isVideo;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.secondaryNavy,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderNavy),
+      ),
+      child: Column(
+        children: [
+          ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            child: isUrl
+                ? (isVideo
+                    ? Container(
+                        height: 170,
+                        width: double.infinity,
+                        color: AppTheme.primaryNavy,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            IconButton(
+                              iconSize: 56,
+                              icon: const Icon(Icons.play_circle_fill, color: AppTheme.accentYellow),
+                              onPressed: () async {
+                                try {
+                                  final url = Uri.parse(resolvedUrl);
+                                  if (await canLaunchUrl(url)) {
+                                    await launchUrl(url, mode: LaunchMode.externalApplication);
+                                  }
+                                } catch (_) {}
+                              },
+                            ),
+                            const Text('EVIDEN VIDEO ONLINE', style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 12)),
+                          ],
+                        ),
+                      )
+                    : (!isImage
+                        ? Container(
+                            height: 130,
+                            width: double.infinity,
+                            color: AppTheme.primaryNavy,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(isGoogleDrive ? Icons.insert_drive_file : Icons.link, color: AppTheme.accentYellow, size: 40),
+                                const SizedBox(height: 8),
+                                ElevatedButton.icon(
+                                  onPressed: () async {
+                                    try {
+                                      final url = Uri.parse(resolvedUrl);
+                                      if (await canLaunchUrl(url)) {
+                                        await launchUrl(url, mode: LaunchMode.externalApplication);
+                                      }
+                                    } catch (_) {}
+                                  },
+                                  icon: const Icon(Icons.open_in_new, size: 14),
+                                  label: Text(isGoogleDrive ? 'Open Drive Link' : 'Open Link', style: const TextStyle(fontSize: 12)),
+                                ),
+                              ],
+                            ),
+                          )
+                        : _buildRemoteImagePreview(resolvedUrl)))
+                : (isVideo && isLocalFileExists
+                    ? Container(
+                        height: 170,
+                        width: double.infinity,
+                        color: AppTheme.primaryNavy,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            IconButton(
+                              iconSize: 56,
+                              icon: const Icon(Icons.play_circle_fill, color: AppTheme.accentYellow),
+                              onPressed: () async {
+                                try {
+                                  final url = Uri.file(evPath);
+                                  if (await canLaunchUrl(url)) {
+                                    await launchUrl(url, mode: LaunchMode.externalApplication);
+                                  }
+                                } catch (_) {}
+                              },
+                            ),
+                            Text(p.basename(evPath), style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
+                          ],
+                        ),
+                      )
+                    : (isLocalFileExists
+                        ? Image.file(
+                            File(evPath),
+                            height: 180,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) => Container(
+                              height: 160,
+                              color: AppTheme.primaryNavy,
+                              child: const Center(child: Icon(Icons.broken_image, color: Colors.redAccent, size: 44)),
+                            ),
+                          )
+                        : Container(
+                            height: 120,
+                            width: double.infinity,
+                            color: AppTheme.primaryNavy,
+                            child: const Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.warning_amber_rounded, color: AppTheme.statusPending, size: 40),
+                                  SizedBox(height: 6),
+                                  Text('File Eviden Lokal Tidak Ditemukan', style: TextStyle(color: AppTheme.textPrimary, fontSize: 12)),
+                                ],
+                              ),
+                            ),
+                          ))),
+          ),
+          ListTile(
+            dense: true,
+            title: Text(
+              'Eviden #${index + 1} • ${isUrl ? (isVideo ? 'Video Online' : (!isImage ? 'Web Link' : 'Foto Online')) : (isVideo ? 'Video Lokal' : 'Foto Lokal')}',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              !isUrl ? p.basename(evPath) : evPath,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+            ),
+            trailing: IconButton(
+              icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+              tooltip: 'Hapus eviden ini',
+              onPressed: () {
+                setState(() {
+                  _evidencePaths.removeAt(index);
+                });
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEvidenceDisplay() {
-    final String? cleanPath = _evidencePath?.trim().toUpperCase().replaceAll(' ', '_');
-    final isNoNeedEviden = cleanPath == Issue.noNeedEvidenValue || cleanPath == 'NO_NEED_EVIDENCE';
+    final isNoNeedEviden = _evidencePaths.isNotEmpty && _evidencePaths.every(Issue.isNoNeedToken);
 
     if (isNoNeedEviden) {
       return InkWell(
@@ -1700,7 +1877,7 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
           child: Column(
             children: [
               Container(
-                height: 150,
+                height: 140,
                 width: double.infinity,
                 decoration: BoxDecoration(
                   color: AppTheme.statusPending.withOpacity(0.12),
@@ -1709,45 +1886,18 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
                 child: const Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      Icons.do_not_disturb_on_outlined,
-                      color: AppTheme.statusPending,
-                      size: 52,
-                    ),
-                    SizedBox(height: 10),
-                    Text(
-                      'NO NEED EVIDEN',
-                      style: TextStyle(
-                        color: AppTheme.textPrimary,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
+                    Icon(Icons.do_not_disturb_on_outlined, color: AppTheme.statusPending, size: 48),
+                    SizedBox(height: 8),
+                    Text('NO NEED EVIDEN', style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 14)),
                     SizedBox(height: 4),
-                    Text(
-                      'Issue ini ditandai tidak memerlukan file bukti.',
-                      style: TextStyle(
-                        color: AppTheme.textSecondary,
-                        fontSize: 11,
-                      ),
-                    ),
+                    Text('Issue ini ditandai tidak memerlukan file bukti.', style: TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
                   ],
                 ),
               ),
               ListTile(
-                title: const Text(
-                  'No Need Eviden',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                ),
-                subtitle: const Text(
-                  'Tap edit untuk mengganti ke foto, video, atau hapus penanda ini.',
-                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-                ),
-                trailing: IconButton(
-                  icon: const Icon(Icons.edit, color: AppTheme.accentYellow),
-                  onPressed: _showImageOptions,
-                ),
+                title: const Text('No Need Eviden', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                subtitle: const Text('Tap untuk menambah foto/video atau hapus penanda ini.', style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                trailing: IconButton(icon: const Icon(Icons.add_photo_alternate, color: AppTheme.accentYellow), onPressed: _showImageOptions),
               ),
             ],
           ),
@@ -1755,264 +1905,23 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
       );
     }
 
-    if (_evidencePath != null && 
-        _evidencePath!.trim().isNotEmpty && 
-        _evidencePath!.trim().toLowerCase() != 'null') {
-      
-      final isUrl = _evidencePath!.startsWith('http://') || _evidencePath!.startsWith('https://');
-      final resolvedUrl = isUrl ? _resolveEvidenceUrl(_evidencePath!) : _evidencePath!;
-      final lowerPath = _evidencePath!.toLowerCase();
-      
-      bool isLocalFileExists = false;
-      if (!isUrl) {
-        try {
-          final file = File(_evidencePath!);
-          isLocalFileExists = file.existsSync();
-        } catch (_) {
-          isLocalFileExists = false;
-        }
-      }
-
-      final isGoogleDrive = lowerPath.contains('drive.google.com') || lowerPath.contains('docs.google.com');
-      
-      final isVideo = lowerPath.endsWith('.mp4') || 
-                      lowerPath.endsWith('.mov') || 
-                      lowerPath.endsWith('.avi') || 
-                      lowerPath.endsWith('.mkv') || 
-                      lowerPath.endsWith('.webm') || 
-                      lowerPath.endsWith('.3gp');
-
-      // Check if it's a direct image file
-      final isImage = (lowerPath.endsWith('.jpg') || 
-                       lowerPath.endsWith('.jpeg') || 
-                       lowerPath.endsWith('.png') || 
-                       lowerPath.endsWith('.gif') || 
-                       lowerPath.endsWith('.webp') || 
-                       lowerPath.contains('supabase.co/storage/v1/object/public') ||
-                       lowerPath.contains('firebasestorage.googleapis.com')) && !isVideo;
-
-      return Container(
-        decoration: BoxDecoration(
-          color: AppTheme.secondaryNavy,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.borderNavy),
-        ),
-        child: Column(
-          children: [
-            ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-              child: isUrl
-                  ? (isVideo
-                      ? Container(
-                          height: 200,
-                          width: double.infinity,
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [AppTheme.primaryNavy, AppTheme.secondaryNavy],
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IconButton(
-                                iconSize: 70,
-                                icon: const Icon(
-                                  Icons.play_circle_fill,
-                                  color: AppTheme.accentYellow,
-                                ),
-                                onPressed: () async {
-                                  try {
-                                    final url = Uri.parse(resolvedUrl);
-                                    final isNgrok = url.host.contains('ngrok');
-                                    if (await canLaunchUrl(url)) {
-                                      if (isNgrok) {
-                                        await launchUrl(
-                                          url, 
-                                          mode: LaunchMode.inAppWebView,
-                                          webViewConfiguration: const WebViewConfiguration(
-                                            headers: <String, String>{'ngrok-skip-browser-warning': _ngrokBypassValue},
-                                          ),
-                                        );
-                                      } else {
-                                        await launchUrl(url, mode: LaunchMode.externalApplication);
-                                      }
-                                    }
-                                  } catch (_) {}
-                                },
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'PREVIEW EVIDEN VIDEO',
-                                style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 0.5),
-                              ),
-                              const Text(
-                                'Tap play to view in system player',
-                                style: TextStyle(color: AppTheme.textSecondary, fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        )
-                      : (!isImage
-                          ? Container(
-                              height: 150,
-                              width: double.infinity,
-                              color: AppTheme.primaryNavy,
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    isGoogleDrive ? Icons.insert_drive_file : Icons.link,
-                                    color: AppTheme.accentYellow,
-                                    size: 50,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    isGoogleDrive ? 'Google Drive Document' : 'Attachment Web Link',
-                                    style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 13),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                      backgroundColor: AppTheme.accentYellow.withOpacity(0.2),
-                                      foregroundColor: AppTheme.accentYellow,
-                                      side: const BorderSide(color: AppTheme.accentYellow, width: 1),
-                                    ),
-                                    onPressed: () async {
-                                      try {
-                                        final url = Uri.parse(resolvedUrl);
-                                        if (await canLaunchUrl(url)) {
-                                          await launchUrl(url, mode: LaunchMode.externalApplication);
-                                        }
-                                      } catch (_) {}
-                                    },
-                                    icon: const Icon(Icons.open_in_new, size: 16),
-                                    label: Text(
-                                      isGoogleDrive ? 'Open Drive Link' : 'Open Link',
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : _buildRemoteImagePreview(resolvedUrl)))
-                  : (isVideo && isLocalFileExists
-                      ? Container(
-                          height: 200,
-                          width: double.infinity,
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [AppTheme.primaryNavy, AppTheme.secondaryNavy],
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IconButton(
-                                iconSize: 70,
-                                icon: const Icon(
-                                  Icons.play_circle_fill,
-                                  color: AppTheme.accentYellow,
-                                ),
-                                onPressed: () async {
-                                  try {
-                                    final url = Uri.file(_evidencePath!);
-                                    if (await canLaunchUrl(url)) {
-                                      await launchUrl(url, mode: LaunchMode.externalApplication);
-                                    }
-                                  } catch (e) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text('Cannot open video: $e'), backgroundColor: Colors.redAccent),
-                                    );
-                                  }
-                                },
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'LOKAL EVIDEN VIDEO',
-                                style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 0.5),
-                              ),
-                              Text(
-                                p.basename(_evidencePath!),
-                                style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        )
-                      : (isLocalFileExists
-                          ? Image.file(
-                              File(_evidencePath!),
-                              height: 200,
-                              width: double.infinity,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => Container(
-                                height: 200,
-                                color: AppTheme.primaryNavy,
-                                child: const Center(
-                                  child: Icon(Icons.broken_image, color: Colors.redAccent, size: 50),
-                                ),
-                              ),
-                            )
-                          : Container(
-                              height: 150,
-                              width: double.infinity,
-                              color: AppTheme.primaryNavy,
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(
-                                    Icons.warning_amber_rounded,
-                                    color: AppTheme.statusPending,
-                                    size: 50,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const Text(
-                                    'File Eviden Tidak Ditemukan',
-                                    style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 13),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                                    child: Text(
-                                      'File lokal tidak ada di perangkat ini (data impor/lama). Silakan upload ulang.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(color: AppTheme.textSecondary.withOpacity(0.8), fontSize: 10),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ))),
+    if (_evidencePaths.isNotEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < _evidencePaths.length; i++) _buildSingleEvidenceCard(_evidencePaths[i], i),
+          OutlinedButton.icon(
+            onPressed: _showImageOptions,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.accentYellow,
+              side: const BorderSide(color: AppTheme.accentYellow),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            ListTile(
-              title: Text(
-                isUrl
-                    ? (isVideo
-                        ? 'Video Eviden Online'
-                        : (!isImage
-                            ? (isGoogleDrive ? 'Google Drive Link' : 'Web Document Link')
-                            : 'Remote Image Link'))
-                    : (isLocalFileExists
-                        ? (isVideo ? 'Video Eviden Lokal' : 'Photo Attachment')
-                        : 'File Tidak Ditemukan / Legacy Path'),
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text(
-                !isUrl ? p.basename(_evidencePath!) : _evidencePath!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-              ),
-              trailing: IconButton(
-                icon: const Icon(Icons.edit, color: AppTheme.accentYellow),
-                onPressed: _showImageOptions,
-              ),
-            )
-          ],
-        ),
+            icon: const Icon(Icons.add_a_photo, size: 18),
+            label: Text('+ TAMBAH EVIDEN (${_evidencePaths.length} TERLAMPIR)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+          ),
+        ],
       );
     }
 
@@ -2033,11 +1942,11 @@ class _IssueFormScreenState extends State<IssueFormScreen> {
               Icon(Icons.add_a_photo, color: AppTheme.accentYellow, size: 30),
               SizedBox(height: 8),
               Text(
-                'Upload Evidence Photo',
+                'Upload Eviden Foto / Video (Bisa > 1)',
                 style: TextStyle(color: AppTheme.textSecondary, fontSize: 13, fontWeight: FontWeight.bold),
               ),
               Text(
-                'Capture with Camera or select from Gallery',
+                'Ambil dari Camera atau pilih banyak dari Galeri',
                 style: TextStyle(color: AppTheme.textSecondary, fontSize: 10),
               ),
             ],

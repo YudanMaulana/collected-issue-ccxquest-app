@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:intl/intl.dart';
 
 class Issue {
@@ -63,30 +64,68 @@ class Issue {
        this.deviceType = deviceType ?? '',
        this.penyebabMode = (penyebabMode == null || penyebabMode.trim().isEmpty) ? 'new' : penyebabMode.trim();
 
-  bool get isNoNeedEviden {
-    final normalized = evide?.trim().toUpperCase().replaceAll(' ', '_');
+  static bool isNoNeedToken(String? val) {
+    final normalized = val?.trim().toUpperCase().replaceAll(' ', '_');
     return normalized == noNeedEvidenValue ||
         normalized == 'NO_NEED_EVIDENCE' ||
         normalized == 'NONE';
   }
 
-  bool get hasEvidence {
-    final value = evide?.trim();
-    if (value == null || value.isEmpty || value.toLowerCase() == 'null') {
-      return false;
+  static List<String> parseEvidenceList(String? raw) {
+    final s = raw?.trim() ?? '';
+    if (s.isEmpty || s.toLowerCase() == 'null') return [];
+    if (s.startsWith('[')) {
+      try {
+        final decoded = json.decode(s);
+        if (decoded is List) {
+          return decoded
+              .map((e) => e?.toString().trim() ?? '')
+              .where((e) => e.isNotEmpty && e.toLowerCase() != 'null')
+              .toList();
+        }
+      } catch (_) {}
     }
-    return true;
+    return [s];
   }
+
+  static String? serializeEvidenceList(List<String> items) {
+    final deduped = <String>[];
+    final seen = <String>{};
+    for (final raw in items) {
+      final clean = raw.trim();
+      if (clean.isEmpty || clean.toLowerCase() == 'null' || !seen.add(clean)) continue;
+      deduped.add(clean);
+    }
+    final media = deduped.where((e) => !isNoNeedToken(e)).toList();
+    if (media.isNotEmpty) {
+      return media.length == 1 ? media.first : json.encode(media);
+    }
+    if (deduped.any(isNoNeedToken)) {
+      return noNeedEvidenValue;
+    }
+    return null;
+  }
+
+  List<String> get evidenceList => parseEvidenceList(evide);
+
+  List<String> get remoteEvidenceUrls => evidenceList
+      .where((e) => e.startsWith('http://') || e.startsWith('https://'))
+      .toList();
+
+  List<String> get uploadableLocalEvidencePaths => evidenceList
+      .where((e) => !isNoNeedToken(e) && !e.startsWith('http://') && !e.startsWith('https://'))
+      .toList();
+
+  bool get isNoNeedEviden {
+    final list = evidenceList;
+    return list.isNotEmpty && list.every(isNoNeedToken);
+  }
+
+  bool get hasEvidence => evidenceList.isNotEmpty;
 
   bool get needsEvidence => !isNoNeedEviden;
 
-  bool get hasUploadableLocalEvidence {
-    final value = evide?.trim();
-    if (value == null || value.isEmpty || isNoNeedEviden) {
-      return false;
-    }
-    return !value.startsWith('http://') && !value.startsWith('https://');
-  }
+  bool get hasUploadableLocalEvidence => uploadableLocalEvidencePaths.isNotEmpty;
 
   // Dynamic regex tagging algorithm translated from the user's Excel formula
   static String calculateTag(String issueDesc) {

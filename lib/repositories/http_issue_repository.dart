@@ -208,16 +208,17 @@ class HttpIssueRepository implements IssueRepository {
       print('[HttpIssueRepository WARNING] Gagal menulis ke SQLite cache: $dbErr');
     }
 
-    final String? localPath = finalIssue.evide;
+    final List<String> localPaths = finalIssue.uploadableLocalEvidencePaths;
+    final List<String> remoteUrls = finalIssue.remoteEvidenceUrls;
 
     try {
-      if (finalIssue.hasUploadableLocalEvidence) {
+      if (localPaths.isNotEmpty) {
         final url = '$baseUrl/issues';
-        print('[HttpIssueRepository] Mengirim Multipart POST (dengan file lokal) ke: $url');
-        
+        print('[HttpIssueRepository] Mengirim Multipart POST (${localPaths.length} file lokal) ke: $url');
+
         var request = http.MultipartRequest('POST', Uri.parse(url));
         request.headers.addAll(_getHeaders());
-        
+
         request.fields['tgl'] = finalIssue.tgl.toIso8601String();
         request.fields['divisi'] = finalIssue.divisi;
         request.fields['area'] = finalIssue.area;
@@ -235,18 +236,21 @@ class HttpIssueRepository implements IssueRepository {
         request.fields['lama_perbaikan'] = finalIssue.perulanganMasalah.toString();
         request.fields['penyebab'] = finalIssue.penyebab;
         request.fields['priority'] = finalIssue.priority;
+        request.fields['existing_evides'] = json.encode(remoteUrls);
         if (finalIssue.dokumentasi != null) request.fields['dokumentasi'] = finalIssue.dokumentasi!;
         request.fields['month'] = _getMonthString(finalIssue.tgl);
 
-        final ext = localPath!.split('.').last.toLowerCase();
-        final isVideo = ext == 'mp4' || ext == 'mov' || ext == 'avi' || ext == 'mkv' || ext == 'webm' || ext == '3gp';
-        print('[HttpIssueRepository] Melampirkan file ${isVideo ? 'video' : 'gambar'}: $localPath');
-        final mimeSub = (ext == 'png' || ext == 'webp' || ext == 'gif' || ext == 'heic' || ext == 'heif') ? ext : 'jpeg';
-        request.files.add(await http.MultipartFile.fromPath(
-          'evide',
-          localPath,
-          contentType: isVideo ? MediaType('video', ext) : MediaType('image', mimeSub),
-        ));
+        for (final localPath in localPaths) {
+          final ext = localPath.split('.').last.toLowerCase();
+          final isVideo = ext == 'mp4' || ext == 'mov' || ext == 'avi' || ext == 'mkv' || ext == 'webm' || ext == '3gp';
+          print('[HttpIssueRepository] Melampirkan file ${isVideo ? 'video' : 'gambar'}: $localPath');
+          final mimeSub = (ext == 'png' || ext == 'webp' || ext == 'gif' || ext == 'heic' || ext == 'heif') ? ext : 'jpeg';
+          request.files.add(await http.MultipartFile.fromPath(
+            'evide',
+            localPath,
+            contentType: isVideo ? MediaType('video', ext) : MediaType('image', mimeSub),
+          ));
+        }
 
         var streamedResponse = await request.send().timeout(const Duration(seconds: 120));
         var response = await http.Response.fromStream(streamedResponse);
@@ -255,12 +259,15 @@ class HttpIssueRepository implements IssueRepository {
         if (response.statusCode == 201) {
           final insertedJson = json.decode(response.body) as Map<String, dynamic>;
           print('[HttpIssueRepository] Sukses menyimpan data ke server. ID baru: ${insertedJson['id']}');
-          
-          // Sinkronisasi ulang ID dari server ke database lokal
+
+          // Sinkronisasi ulang ID dan URL evide dari server ke database lokal
           if (localId != null) {
             try {
               await _localCache.deleteIssue(localId);
-              await _localCache.insertIssue(finalIssue.copyWith(id: insertedJson['id'] as int));
+              await _localCache.insertIssue(finalIssue.copyWith(
+                id: insertedJson['id'] as int,
+                evide: insertedJson['evide'] as String? ?? finalIssue.evide,
+              ));
             } catch (_) {}
           }
           return insertedJson['id'] as int;
@@ -343,11 +350,12 @@ class HttpIssueRepository implements IssueRepository {
       throw Exception('Tidak bisa update issue tanpa ID.');
     }
 
-    final String? localPath = issue.evide;
+    final List<String> localPaths = issue.uploadableLocalEvidencePaths;
+    final List<String> remoteUrls = issue.remoteEvidenceUrls;
     final url = '$baseUrl/issues/$targetId';
 
-    if (issue.hasUploadableLocalEvidence) {
-      print('[HttpIssueRepository] Mengirim Multipart PUT ke: $url');
+    if (localPaths.isNotEmpty) {
+      print('[HttpIssueRepository] Mengirim Multipart PUT (${localPaths.length} file lokal) ke: $url');
 
       var request = http.MultipartRequest('PUT', Uri.parse(url));
       request.headers.addAll(_getHeaders());
@@ -369,21 +377,24 @@ class HttpIssueRepository implements IssueRepository {
       request.fields['lama_perbaikan'] = issue.perulanganMasalah.toString();
       request.fields['penyebab'] = issue.penyebab;
       request.fields['priority'] = issue.priority;
+      request.fields['existing_evides'] = json.encode(remoteUrls);
       if (issue.dokumentasi != null) request.fields['dokumentasi'] = issue.dokumentasi!;
       request.fields['month'] = _getMonthString(issue.tgl);
       if (syncFields.isNotEmpty) {
         request.fields['sync_fields'] = json.encode(syncFields.toList());
       }
 
-      final ext = localPath!.split('.').last.toLowerCase();
-      final isVideo = ext == 'mp4' || ext == 'mov' || ext == 'avi' || ext == 'mkv' || ext == 'webm' || ext == '3gp';
-      print('[HttpIssueRepository] Melampirkan file ${isVideo ? 'video' : 'gambar'}: $localPath');
-      final mimeSub = (ext == 'png' || ext == 'webp' || ext == 'gif' || ext == 'heic' || ext == 'heif') ? ext : 'jpeg';
-      request.files.add(await http.MultipartFile.fromPath(
-        'evide',
-        localPath,
-        contentType: isVideo ? MediaType('video', ext) : MediaType('image', mimeSub),
-      ));
+      for (final localPath in localPaths) {
+        final ext = localPath.split('.').last.toLowerCase();
+        final isVideo = ext == 'mp4' || ext == 'mov' || ext == 'avi' || ext == 'mkv' || ext == 'webm' || ext == '3gp';
+        print('[HttpIssueRepository] Melampirkan file ${isVideo ? 'video' : 'gambar'}: $localPath');
+        final mimeSub = (ext == 'png' || ext == 'webp' || ext == 'gif' || ext == 'heic' || ext == 'heif') ? ext : 'jpeg';
+        request.files.add(await http.MultipartFile.fromPath(
+          'evide',
+          localPath,
+          contentType: isVideo ? MediaType('video', ext) : MediaType('image', mimeSub),
+        ));
+      }
 
       var streamedResponse = await request.send().timeout(const Duration(seconds: 120));
       var response = await http.Response.fromStream(streamedResponse);
@@ -401,6 +412,7 @@ class HttpIssueRepository implements IssueRepository {
     bodyMap.remove('id');
     bodyMap['month'] = _getMonthString(issue.tgl);
     bodyMap['lama_perbaikan'] = issue.perulanganMasalah; // Backward compatibility
+    bodyMap['existing_evides'] = issue.evidenceList;
     if (syncFields.isNotEmpty) {
       bodyMap['sync_fields'] = syncFields.toList();
     }

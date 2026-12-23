@@ -1771,6 +1771,43 @@ class _IssueListScreenState extends State<IssueListScreen> {
                     ),
                   ),
 
+                  // Multi-Evidence Gallery Pill
+                  if (issue.hasEvidence && !issue.isNoNeedEviden) ...[
+                    Builder(
+                      builder: (context) {
+                        final evMedia = issue.evidenceList.where((e) => !Issue.isNoNeedToken(e)).toList();
+                        if (evMedia.isEmpty) return const SizedBox.shrink();
+                        return InkWell(
+                          onTap: () => _showEvidenceGallery(issue, evMedia),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.teal.withOpacity(0.16),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: Colors.tealAccent.withOpacity(0.55), width: 1),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.photo_library_outlined, size: 11, color: Colors.tealAccent),
+                                const SizedBox(width: 4),
+                                Text(
+                                  evMedia.length > 1 ? '${evMedia.length} Eviden' : 'Lihat Eviden',
+                                  style: const TextStyle(
+                                    color: Colors.tealAccent,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+
                   // Dokumentasi SOP / Investigasi Pill
                   if (issue.dokumentasi != null && issue.dokumentasi!.trim().isNotEmpty) ...[
                     InkWell(
@@ -1858,6 +1895,107 @@ class _IssueListScreenState extends State<IssueListScreen> {
                   ],
                 ],
               )
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showEvidenceGallery(Issue issue, List<String> mediaUrls) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: AppTheme.cardBg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Eviden ${issue.kodeIssue} (${mediaUrls.length} file)',
+                    style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 420),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: mediaUrls.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (_, idx) {
+                    final raw = mediaUrls[idx];
+                    final resolved = raw.startsWith('http')
+                        ? raw.replaceFirst(RegExp(r'^https?://[^/]+/uploads/'), 'https://server.choclatosxquest.web.id/uploads/')
+                        : raw;
+                    final lower = resolved.toLowerCase();
+                    final isVid = lower.endsWith('.mp4') || lower.endsWith('.mov') || lower.endsWith('.avi') || lower.endsWith('.webm');
+                    return Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppTheme.secondaryNavy,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.borderNavy),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!isVid && resolved.startsWith('http'))
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.network(
+                                resolved,
+                                headers: const {'ngrok-skip-browser-warning': '69420'},
+                                height: 180,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(
+                                  height: 80,
+                                  alignment: Alignment.center,
+                                  child: const Text('Gagal memuat gambar', style: TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 6),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Eviden #${idx + 1} (${isVid ? 'Video' : 'Gambar/Link'})',
+                                  style: const TextStyle(color: AppTheme.textPrimary, fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              if (resolved.startsWith('http'))
+                                TextButton.icon(
+                                  onPressed: () async {
+                                    final uri = Uri.parse(resolved);
+                                    if (await canLaunchUrl(uri)) {
+                                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                    }
+                                  },
+                                  icon: const Icon(Icons.open_in_new, size: 14, color: AppTheme.accentYellow),
+                                  label: const Text('Buka', style: TextStyle(color: AppTheme.accentYellow, fontSize: 12)),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
             ],
           ),
         ),
