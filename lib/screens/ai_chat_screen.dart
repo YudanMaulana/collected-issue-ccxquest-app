@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/theme.dart';
 import '../services/ai_chat_service.dart';
 
@@ -36,9 +37,42 @@ class _AiChatScreenState extends State<AiChatScreen> {
   static const List<String> _quickPrompts = [
     'Apa saja issue pending aktif saat ini?',
     'Ceritakan histori issue CI234 dan CI385',
+    'Tarik rekap data issue bulan November ke XLSX',
     'Ringkas isi SOP issue CI414',
     'Cek checklist IT SUPPORT minggu ini',
   ];
+
+  List<String> _extractXlsxUrls(Map<String, dynamic> msg) {
+    final urls = <String>{};
+    final dls = msg['downloads'];
+    if (dls is List) {
+      for (final item in dls) {
+        if (item is Map && item['download_url'] != null) {
+          urls.add(item['download_url'].toString());
+        }
+      }
+    }
+    final content = msg['content']?.toString() ?? '';
+    final regex = RegExp(r'''(https?:\/\/[^\s\)\]\>"']+\.xlsx|\/uploads\/[^\s\)\]\>"']+\.xlsx)''', caseSensitive: false);
+    for (final m in regex.allMatches(content)) {
+      var u = m.group(1) ?? '';
+      if (u.startsWith('/uploads/')) {
+        final origin = widget.baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+        u = '$origin$u';
+      }
+      if (u.isNotEmpty) urls.add(u);
+    }
+    return urls.toList();
+  }
+
+  Future<void> _openDownloadUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      _showSnack('Gagal membuka link download: $rawUrl', isError: true);
+    }
+  }
 
   @override
   void initState() {
@@ -263,6 +297,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
           'role': 'assistant',
           'content': res['answer']?.toString() ?? '',
           'toolTrace': res['toolTrace'] ?? <dynamic>[],
+          'downloads': res['downloads'] ?? <dynamic>[],
           'durationMs': res['durationMs'],
           'model': res['model'] ?? _selectedModel,
         });
@@ -750,6 +785,49 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                   fontWeight: isUser ? FontWeight.w600 : FontWeight.normal,
                                 ),
                               ),
+                              if (!isUser) ...() {
+                                final xlsxUrls = _extractXlsxUrls(msg);
+                                if (xlsxUrls.isEmpty) return <Widget>[];
+                                return [
+                                  const SizedBox(height: 8),
+                                  ...xlsxUrls.map((u) {
+                                    final name = Uri.tryParse(u)?.pathSegments.lastOrNull ?? 'Rekap.xlsx';
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: InkWell(
+                                        onTap: () => _openDownloadUrl(u),
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                          decoration: BoxDecoration(
+                                            color: Colors.green.withValues(alpha: 0.14),
+                                            borderRadius: BorderRadius.circular(10),
+                                            border: Border.all(color: Colors.green.withValues(alpha: 0.45)),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.download_rounded, size: 16, color: Colors.greenAccent),
+                                              const SizedBox(width: 6),
+                                              Flexible(
+                                                child: Text(
+                                                  'Download $name',
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: Colors.greenAccent,
+                                                  ),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                                ];
+                              }(),
                               if (!isUser && trace.isNotEmpty) ...[
                                 const SizedBox(height: 8),
                                 ExpansionTile(
