@@ -1,9 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:excel/excel.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
 import '../models/issue.dart';
+import 'file_save_helper.dart';
 
 class ExcelHelper {
   // Select an Excel file and import issues
@@ -312,49 +313,21 @@ class ExcelHelper {
     analysisSheet.setColumnWidth(0, 32.0);
     analysisSheet.setColumnWidth(1, 16.0);
 
-    // Save File inside local user Downloads/collected_issue folder
-    String downloadPath;
-    try {
-      if (Platform.isAndroid) {
-        downloadPath = '/storage/emulated/0/Download/collected_issue';
-      } else {
-        final homeDir = Platform.environment['USERPROFILE'];
-        if (homeDir != null) {
-          downloadPath = '$homeDir/Downloads/collected_issue';
-        } else {
-          final directory = await getApplicationDocumentsDirectory();
-          downloadPath = '${directory.path}/collected_issue';
-        }
-      }
-    } catch (_) {
-      final directory = await getApplicationDocumentsDirectory();
-      downloadPath = '${directory.path}/collected_issue';
-    }
-
-    try {
-      final dir = Directory(downloadPath);
-      if (!await dir.exists()) {
-        await dir.create(recursive: true);
-      }
-    } catch (e) {
-      print('[ExcelHelper] Gagal membuat direktori download publik: $e. Fallback ke app documents.');
-      final directory = await getApplicationDocumentsDirectory();
-      downloadPath = '${directory.path}/collected_issue';
-      final dir = Directory(downloadPath);
-      if (!await dir.exists()) {
-        await dir.create(recursive: true);
-      }
-    }
-
     final formattedDate = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
-    final path = '$downloadPath/Issues_Export_$formattedDate.xlsx';
-    
+    final filename = 'Issues_Export_$formattedDate.xlsx';
     final fileBytes = excel.save();
-    if (fileBytes != null) {
-      final file = File(path);
-      await file.writeAsBytes(fileBytes);
+    if (fileBytes == null) {
+      throw Exception('Gagal menyusun data file Excel.');
     }
-    
-    return path;
+
+    final permitted = await FileSaveHelper.ensureStoragePermission();
+    if (!permitted) {
+      throw Exception('Izin penyimpanan ditolak. Aktifkan izin Storage di Pengaturan Aplikasi.');
+    }
+
+    return FileSaveHelper.saveXlsxToDownloads(
+      filename,
+      Uint8List.fromList(fileBytes),
+    );
   }
 }

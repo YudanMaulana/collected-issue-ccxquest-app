@@ -1,6 +1,11 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/theme.dart';
+import '../helpers/file_save_helper.dart';
 import '../services/ai_chat_service.dart';
 
 class AiChatScreen extends StatefulWidget {
@@ -34,6 +39,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
   bool _sending = false;
   Map<String, dynamic> _knowledge = {};
 
+  final Set<String> _downloadingUrls = <String>{};
+
   static const List<String> _quickPrompts = [
     'Apa saja issue pending aktif saat ini?',
     'Ceritakan histori issue CI234 dan CI385',
@@ -48,29 +55,143 @@ class _AiChatScreenState extends State<AiChatScreen> {
     if (dls is List) {
       for (final item in dls) {
         if (item is Map && item['download_url'] != null) {
-          urls.add(item['download_url'].toString());
+          final sanitized = FileSaveHelper.sanitizeUploadUrl(
+            item['download_url'].toString(),
+            apiBaseUrl: widget.baseUrl,
+          );
+          if (sanitized.isNotEmpty) urls.add(sanitized);
         }
       }
     }
     final content = msg['content']?.toString() ?? '';
     final regex = RegExp(r'''(https?:\/\/[^\s\)\]\>"']+\.xlsx|\/uploads\/[^\s\)\]\>"']+\.xlsx)''', caseSensitive: false);
     for (final m in regex.allMatches(content)) {
-      var u = m.group(1) ?? '';
-      if (u.startsWith('/uploads/')) {
-        final origin = widget.baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
-        u = '$origin$u';
+      final raw = m.group(1) ?? '';
+      if (raw.isNotEmpty) {
+        urls.add(FileSaveHelper.sanitizeUploadUrl(raw, apiBaseUrl: widget.baseUrl));
       }
-      if (u.isNotEmpty) urls.add(u);
     }
     return urls.toList();
   }
 
-  Future<void> _openDownloadUrl(String rawUrl) async {
-    final uri = Uri.tryParse(rawUrl);
-    if (uri == null) return;
-    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!ok && mounted) {
-      _showSnack('Gagal membuka link download: $rawUrl', isError: true);
+  Future<void> _downloadAndSaveXlsx(String rawUrl, String filename) async {
+    if (_downloadingUrls.contains(rawUrl)) return;
+    setState(() => _downloadingUrls.add(rawUrl));
+    try {
+      final permitted = await FileSaveHelper.ensureStoragePermission();
+      if (!permitted) {
+        if (!mounted) return;
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: AppTheme.cardBg,
+            title: const Text('Izin Penyimpanan Diperlukan', style: TextStyle(color: AppTheme.textPrimary)),
+            content: const Text(
+              'Aplikasi memerlukan izin akses penyimpanan untuk menyimpan file Excel ke folder Download.',
+              style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('TUTUP', style: TextStyle(color: AppTheme.textSecondary)),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  FileSaveHelper.openAppSettings();
+                },
+                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentYellow),
+                child: const Text('BUKA PENGATURAN', style: TextStyle(color: AppTheme.primaryNavy, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+
+      final uri = Uri.parse(rawUrl);
+      final resp = await http.get(uri).timeout(const Duration(seconds: 45));
+      if (resp.statusCode != 200) {
+        throw Exception('Server mengembalikan HTTP ${resp.statusCode}');
+      }
+
+      final savedPath = await FileSaveHelper.saveXlsxToDownloads(filename, resp.bodyBytes);
+      final tempDir = await getTemporaryDirectory();
+      final tempFile = File('${tempDir.path}/$filename');
+      await tempFile.writeAsBytes(resp.bodyBytes, flush: true);
+
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppTheme.cardBg,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.check_circle_outline, color: AppTheme.statusSolved, size: 24),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'File Excel Tersimpan',
+                  style: TextStyle(color: AppTheme.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                filename,
+                style: const TextStyle(color: Colors.greenAccent, fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Lokasi Simpan:',
+                style: TextStyle(color: AppTheme.accentYellow, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppTheme.background,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppTheme.borderNavy),
+                ),
+                child: Text(
+                  savedPath,
+                  style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11, fontFamily: 'monospace'),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Share.shareXFiles([XFile(tempFile.path)], text: 'Rekap Excel $filename');
+              },
+              child: const Text('BAGIKAN / BUKA', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('TUTUP', style: TextStyle(color: AppTheme.accentYellow, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        _showSnack('Gagal mengunduh $filename: $e', isError: true);
+        final fallbackUri = Uri.tryParse(rawUrl);
+        if (fallbackUri != null) {
+          launchUrl(fallbackUri, mode: LaunchMode.externalApplication);
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingUrls.remove(rawUrl));
     }
   }
 
@@ -789,36 +910,91 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                 final xlsxUrls = _extractXlsxUrls(msg);
                                 if (xlsxUrls.isEmpty) return <Widget>[];
                                 return [
-                                  const SizedBox(height: 8),
+                                  const SizedBox(height: 10),
                                   ...xlsxUrls.map((u) {
                                     final name = Uri.tryParse(u)?.pathSegments.lastOrNull ?? 'Rekap.xlsx';
+                                    final isBusy = _downloadingUrls.contains(u);
                                     return Padding(
-                                      padding: const EdgeInsets.only(bottom: 4),
+                                      padding: const EdgeInsets.only(bottom: 6),
                                       child: InkWell(
-                                        onTap: () => _openDownloadUrl(u),
-                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: isBusy ? null : () => _downloadAndSaveXlsx(u, name),
+                                        borderRadius: BorderRadius.circular(12),
                                         child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                                           decoration: BoxDecoration(
                                             color: Colors.green.withValues(alpha: 0.14),
-                                            borderRadius: BorderRadius.circular(10),
-                                            border: Border.all(color: Colors.green.withValues(alpha: 0.45)),
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.4)),
                                           ),
                                           child: Row(
-                                            mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              const Icon(Icons.download_rounded, size: 16, color: Colors.greenAccent),
-                                              const SizedBox(width: 6),
-                                              Flexible(
-                                                child: Text(
-                                                  'Download $name',
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: Colors.greenAccent,
-                                                  ),
-                                                  overflow: TextOverflow.ellipsis,
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFF15803D),
+                                                  borderRadius: BorderRadius.circular(8),
                                                 ),
+                                                child: const Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Icon(Icons.table_chart_rounded, size: 14, color: Colors.white),
+                                                    SizedBox(width: 4),
+                                                    Text(
+                                                      'XLSX',
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight: FontWeight.w800,
+                                                        color: Colors.white,
+                                                        letterSpacing: 0.5,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      name,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: Colors.greenAccent,
+                                                      ),
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                    const Text(
+                                                      'File Excel (.xlsx) • Ketuk untuk simpan',
+                                                      style: TextStyle(fontSize: 10, color: AppTheme.textSecondary),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding: const EdgeInsets.all(6),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.greenAccent.withValues(alpha: 0.16),
+                                                  borderRadius: BorderRadius.circular(8),
+                                                ),
+                                                child: isBusy
+                                                    ? const SizedBox(
+                                                        width: 16,
+                                                        height: 16,
+                                                        child: CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                          color: Colors.greenAccent,
+                                                        ),
+                                                      )
+                                                    : const Icon(
+                                                        Icons.download_rounded,
+                                                        size: 18,
+                                                        color: Colors.greenAccent,
+                                                      ),
                                               ),
                                             ],
                                           ),
