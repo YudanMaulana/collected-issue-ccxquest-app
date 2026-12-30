@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -24,22 +25,34 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
   late final AiChatService _service;
   final TextEditingController _inputController = TextEditingController();
+  final FocusNode _inputFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
 
   List<Map<String, dynamic>> _sessions = [];
   List<Map<String, dynamic>> _messages = [];
   List<Map<String, dynamic>> _memories = [];
-  List<String> _availableModels = ['hermes3:3b'];
   String _selectedModel = 'hermes3:3b';
 
   int? _activeSessionId;
   String _activeSessionTitle = 'Percakapan Baru';
+  int? _editingIndex;
   bool _ollamaOnline = false;
   bool _loading = true;
   bool _sending = false;
   Map<String, dynamic> _knowledge = {};
 
   final Set<String> _downloadingUrls = <String>{};
+
+  static const Map<String, String> _friendlyToolLabels = {
+    'get_dashboard_summary': 'Ringkasan Dashboard',
+    'search_issues': 'Pencarian Data Issue',
+    'get_issue_history': 'Histori Kode Issue',
+    'list_and_read_sop_docs': 'Baca Dokumen SOP',
+    'get_checklist_and_officers': 'Cek Checklist Harian',
+    'memory_store': 'Simpan Catatan Pengetahuan',
+    'memory_recall': 'Ambil Catatan Pengetahuan',
+    'export_issues_xlsx': 'Ekspor Laporan Excel (.xlsx)',
+  };
 
   static const List<String> _quickPrompts = [
     'Apa saja issue pending aktif saat ini?',
@@ -205,6 +218,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
   @override
   void dispose() {
     _inputController.dispose();
+    _inputFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -212,7 +226,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
   Map<String, dynamic> _welcomeMessage() => {
         'role': 'assistant',
         'content':
-            'Halo! Saya $aiTitle (model hermes3:3b) yang terhubung ke database SQLite issue, SOP PDF/DOCX, checklist harian, dan Hermes Memory.\n\nTanyakan apa saja — percakapan otomatis tersimpan di riwayat & bisa diubah judulnya kapan saja.',
+            'Halo! Saya $aiTitle yang siap membantu menganalisa issue operasional, dokumen SOP, checklist harian, dan ekspor laporan Excel (.xlsx).\n\nTanyakan apa saja — percakapan otomatis tersimpan di riwayat & bisa diubah judulnya kapan saja.',
         'toolTrace': <dynamic>[],
       };
 
@@ -237,7 +251,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
         _ollamaOnline = status['ollamaOnline'] == true;
         _knowledge = (status['knowledge'] as Map<String, dynamic>?) ?? {};
         if (models.isNotEmpty) {
-          _availableModels = models;
           final def = status['defaultModel']?.toString() ?? 'hermes3:3b';
           _selectedModel = models.contains(def) ? def : models.first;
         }
@@ -388,13 +401,49 @@ class _AiChatScreenState extends State<AiChatScreen> {
     }
   }
 
+  Future<void> _copyMessage(String content) async {
+    await Clipboard.setData(ClipboardData(text: content));
+    _showSnack('Pesan disalin ke clipboard.');
+  }
+
+  void _startEditMessage(int index, String content) {
+    setState(() {
+      _editingIndex = index;
+      _inputController.text = content;
+    });
+    _inputFocusNode.requestFocus();
+    _inputController.selection = TextSelection.fromPosition(
+      TextPosition(offset: _inputController.text.length),
+    );
+  }
+
   Future<void> _sendMessage([String? customText]) async {
     final text = (customText ?? _inputController.text).trim();
     if (text.isEmpty || _sending) return;
 
-    if (customText == null) _inputController.clear();
+    final baseMessages = (_editingIndex != null && customText == null)
+        ? _messages.sublist(0, _editingIndex!)
+        : List<Map<String, dynamic>>.from(_messages);
+
+    final historyPayload = baseMessages
+        .where((m) =>
+            (m['role'] == 'user' || m['role'] == 'assistant') &&
+            m != _messages.firstOrNull)
+        .map((m) => {
+              'role': m['role'].toString(),
+              'content': m['content']?.toString() ?? '',
+            })
+        .toList();
+
+    if (customText == null) {
+      _inputController.clear();
+      _editingIndex = null;
+    }
     setState(() {
-      _messages.add({'role': 'user', 'content': text});
+      _messages = [
+        ...baseMessages,
+        {'role': 'user', 'content': text},
+      ];
       _sending = true;
     });
     _scrollToBottom();
@@ -403,6 +452,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
       final res = await _service.sendMessage(
         sessionId: _activeSessionId,
         message: text,
+        history: historyPayload,
         model: _selectedModel,
       );
 
@@ -552,7 +602,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                 ),
                               ),
                               subtitle: Text(
-                                '${s['message_count'] ?? 0} pesan • ${s['model'] ?? 'hermes3:3b'}',
+                                '${s['message_count'] ?? 0} pesan',
                                 style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                               ),
                               trailing: Row(
@@ -615,7 +665,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   const Icon(Icons.psychology, color: AppTheme.statusSolved),
                   const SizedBox(width: 8),
                   Text(
-                    'Hermes Memory (${_memories.length})',
+                    'Catatan Pengetahuan (${_memories.length})',
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                 ],
@@ -692,7 +742,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     final updated = await _service.getMemories();
                     if (mounted) setState(() => _memories = updated);
                     if (ctx.mounted) Navigator.pop(ctx);
-                    _showSnack('Pengetahuan disimpan ke Hermes Memory.');
+                    _showSnack('Catatan pengetahuan berhasil disimpan.');
                   },
                   icon: const Icon(Icons.add),
                   label: const Text('Simpan ke Memori'),
@@ -740,7 +790,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.psychology_outlined, size: 21),
-            tooltip: 'Hermes Memory',
+            tooltip: 'Catatan Pengetahuan',
             onPressed: _openMemorySheet,
           ),
           IconButton(
@@ -752,7 +802,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
       ),
       body: Column(
         children: [
-          // Status & Model Info Strip
+          // Status Info Strip (No model/LLM selector exposed to client)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: const BoxDecoration(
@@ -770,24 +820,21 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   ),
                 ),
                 const SizedBox(width: 6),
+                Text(
+                  _ollamaOnline ? 'AI Online' : 'AI Offline',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: _ollamaOnline ? AppTheme.statusSolved : Colors.redAccent,
+                  ),
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     '${_knowledge['unique_issues'] ?? '-'} kode • ${_knowledge['daily_logs'] ?? '-'} log • ${_knowledge['sop_docs'] ?? '-'} SOP',
                     style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                     overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _availableModels.contains(_selectedModel) ? _selectedModel : _availableModels.first,
-                    dropdownColor: AppTheme.cardBg,
-                    style: const TextStyle(fontSize: 11, color: AppTheme.accentYellow, fontWeight: FontWeight.bold),
-                    items: _availableModels
-                        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                        .toList(),
-                    onChanged: (val) {
-                      if (val != null) setState(() => _selectedModel = val);
-                    },
+                    textAlign: TextAlign.right,
                   ),
                 ),
               ],
@@ -844,7 +891,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                 ),
                                 SizedBox(width: 10),
                                 Text(
-                                  '$aiTitle sedang analisa tools...',
+                                  '$aiTitle sedang menyiapkan jawaban...',
                                   style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                                 ),
                               ],
@@ -897,13 +944,85 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                 ),
                                 const SizedBox(height: 6),
                               ],
-                              SelectableText(
-                                msg['content']?.toString() ?? '',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  height: 1.4,
-                                  color: isUser ? AppTheme.primaryNavy : AppTheme.textPrimary,
-                                  fontWeight: isUser ? FontWeight.w600 : FontWeight.normal,
+                              if (isUser)
+                                SelectableText(
+                                  msg['content']?.toString() ?? '',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    height: 1.4,
+                                    color: AppTheme.primaryNavy,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                )
+                              else
+                                _buildFormattedAiContent(msg['content']?.toString() ?? ''),
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.only(top: 5),
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    top: BorderSide(
+                                      color: isUser
+                                          ? AppTheme.primaryNavy.withValues(alpha: 0.18)
+                                          : AppTheme.borderNavy.withValues(alpha: 0.7),
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    InkWell(
+                                      onTap: () => _copyMessage(msg['content']?.toString() ?? ''),
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.copy_rounded,
+                                              size: 13,
+                                              color: isUser ? AppTheme.primaryNavy : AppTheme.textSecondary,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              'Salin',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: isUser ? AppTheme.primaryNavy : AppTheme.textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    if (isUser) ...[
+                                      const SizedBox(width: 8),
+                                      InkWell(
+                                        onTap: () => _startEditMessage(idx, msg['content']?.toString() ?? ''),
+                                        borderRadius: BorderRadius.circular(6),
+                                        child: const Padding(
+                                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(Icons.edit_outlined, size: 13, color: AppTheme.primaryNavy),
+                                              SizedBox(width: 4),
+                                              Text(
+                                                'Edit',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppTheme.primaryNavy,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                               if (!isUser) ...() {
@@ -1010,11 +1129,12 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                   tilePadding: EdgeInsets.zero,
                                   dense: true,
                                   title: Text(
-                                    'Hermes Tool Calls (${trace.length})',
+                                    'Proses Data (${trace.length})',
                                     style: const TextStyle(fontSize: 11, color: AppTheme.accentYellow),
                                   ),
                                   children: trace.map((t) {
                                     final map = t as Map<String, dynamic>;
+                                    final friendlyName = _friendlyToolLabels[map['tool']?.toString()] ?? 'Pemeriksaan Data';
                                     return Container(
                                       width: double.infinity,
                                       margin: const EdgeInsets.only(bottom: 4),
@@ -1024,7 +1144,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
-                                        '${map['tool']} (${map['durationMs']}ms) → ${map['summary']}',
+                                        '$friendlyName (${map['durationMs']}ms) → ${map['summary']}',
                                         style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                                       ),
                                     );
@@ -1038,6 +1158,37 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     },
                   ),
           ),
+
+          if (_editingIndex != null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              color: AppTheme.accentYellow.withValues(alpha: 0.14),
+              child: Row(
+                children: [
+                  const Icon(Icons.edit_note_rounded, size: 16, color: AppTheme.accentYellow),
+                  const SizedBox(width: 6),
+                  const Expanded(
+                    child: Text(
+                      'Mengedit pesan sebelumnya — ubah lalu kirim ulang',
+                      style: TextStyle(fontSize: 11, color: AppTheme.accentYellow, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () {
+                      setState(() {
+                        _editingIndex = null;
+                        _inputController.clear();
+                      });
+                    },
+                    child: const Text(
+                      'Batal',
+                      style: TextStyle(fontSize: 11, color: Colors.redAccent, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
           // Input Bar
           Container(
@@ -1053,13 +1204,14 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   Expanded(
                     child: TextField(
                       controller: _inputController,
+                      focusNode: _inputFocusNode,
                       minLines: 1,
                       maxLines: 3,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _sendMessage(),
-                      decoration: const InputDecoration(
-                        hintText: 'Tanya $aiTitle...',
-                        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: InputDecoration(
+                        hintText: _editingIndex != null ? 'Edit lalu kirim ulang...' : 'Tanya $aiTitle...',
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       ),
                     ),
                   ),
@@ -1079,5 +1231,262 @@ class _AiChatScreenState extends State<AiChatScreen> {
         ],
       ),
     );
+  }
+
+  Widget _buildFormattedAiContent(String rawText) {
+    final lines = rawText.split('\n');
+    final children = <Widget>[];
+
+    for (final rawLine in lines) {
+      final line = rawLine.trimRight();
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) {
+        children.add(const SizedBox(height: 6));
+        continue;
+      }
+      if (RegExp(r'^(?:[-*_]){3,}$').hasMatch(trimmed)) {
+        children.add(const Divider(height: 12, color: AppTheme.borderNavy));
+        continue;
+      }
+      final headingMatch = RegExp(r'^(#{1,4})\s+(.*)$').firstMatch(trimmed);
+      if (headingMatch != null) {
+        final level = headingMatch.group(1)!.length;
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 2),
+            child: SelectableText.rich(
+              TextSpan(
+                children: _parseInlineMarkdown(
+                  headingMatch.group(2)!,
+                  baseStyle: TextStyle(
+                    fontSize: level <= 2 ? 15 : 14,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.accentYellow,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
+      if (trimmed.startsWith('> ')) {
+        children.add(
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.only(left: 10),
+            decoration: const BoxDecoration(
+              border: Border(left: BorderSide(color: AppTheme.accentYellow, width: 2)),
+            ),
+            child: SelectableText.rich(
+              TextSpan(
+                children: _parseInlineMarkdown(
+                  trimmed.substring(2),
+                  baseStyle: const TextStyle(
+                    fontSize: 13.5,
+                    height: 1.4,
+                    fontStyle: FontStyle.italic,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
+      final bulletMatch = RegExp(r'^[-*•]\s+(.*)$').firstMatch(trimmed);
+      if (bulletMatch != null) {
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '• ',
+                  style: TextStyle(fontSize: 14, height: 1.4, color: AppTheme.accentYellow, fontWeight: FontWeight.bold),
+                ),
+                Expanded(
+                  child: SelectableText.rich(
+                    TextSpan(children: _parseInlineMarkdown(bulletMatch.group(1)!)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        continue;
+      }
+      final numMatch = RegExp(r'^(\d+[.)])\s+(.*)$').firstMatch(trimmed);
+      if (numMatch != null) {
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${numMatch.group(1)} ',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: AppTheme.accentYellow,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+                Expanded(
+                  child: SelectableText.rich(
+                    TextSpan(children: _parseInlineMarkdown(numMatch.group(2)!)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        continue;
+      }
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: SelectableText.rich(
+            TextSpan(children: _parseInlineMarkdown(line)),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
+    );
+  }
+
+  List<InlineSpan> _parseInlineMarkdown(String text, {TextStyle? baseStyle, bool nested = false}) {
+    final defaultStyle = baseStyle ??
+        const TextStyle(
+          fontSize: 13.5,
+          height: 1.42,
+          color: AppTheme.textPrimary,
+        );
+    final pattern = nested
+        ? RegExp(
+            r'(\[[^\]]+\]\((?:https?:\/\/|\/uploads\/)[^\s)]+\)|https?:\/\/[^\s<>()]+|\/uploads\/[^\s<>()]+\.xlsx|`[^`\n]+`|\*(?!\s)[^*\n]+?(?<!\s)\*|\bCI\d{2,4}\b)',
+            caseSensitive: false,
+          )
+        : RegExp(
+            r'(\[[^\]]+\]\((?:https?:\/\/|\/uploads\/)[^\s)]+\)|https?:\/\/[^\s<>()]+|\/uploads\/[^\s<>()]+\.xlsx|\*{3}(?!\s)[^\n]+?(?<!\s)\*{3}|\*\*(?:[^*\n]|\*(?!\*))+?\*\*|__(?:[^_\n]|_(?!_))+?__|`[^`\n]+`|\*(?!\s)[^*\n]+?(?<!\s)\*|\bCI\d{2,4}\b)',
+            caseSensitive: false,
+          );
+
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+
+    for (final m in pattern.allMatches(text)) {
+      if (m.start > cursor) {
+        final plain = text.substring(cursor, m.start).replaceAll(RegExp(r'\*{2,}|__'), '');
+        if (plain.isNotEmpty) {
+          spans.add(TextSpan(text: plain, style: defaultStyle));
+        }
+      }
+      final part = m.group(0)!;
+      final mdLink = RegExp(r'^\[([^\]]+)\]\(((?:https?:\/\/|\/uploads\/)[^\s)]+)\)$', caseSensitive: false)
+          .firstMatch(part);
+      if (mdLink != null) {
+        final href = mdLink.group(2)!;
+        final label = mdLink.group(1)!;
+        final isXlsx = href.toLowerCase().endsWith('.xlsx');
+        final linkText = isXlsx
+            ? (Uri.tryParse(href)?.pathSegments.lastOrNull ?? label)
+            : label;
+        spans.add(
+          TextSpan(
+            text: linkText,
+            style: defaultStyle.copyWith(
+              color: isXlsx ? Colors.greenAccent : AppTheme.accentYellow,
+              fontWeight: FontWeight.w600,
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        );
+      } else if (RegExp(r'^(?:https?:\/\/|\/uploads\/)', caseSensitive: false).hasMatch(part)) {
+        final isXlsx = part.toLowerCase().contains('.xlsx');
+        final display = isXlsx
+            ? (Uri.tryParse(part)?.pathSegments.lastOrNull ?? part)
+            : part;
+        spans.add(
+          TextSpan(
+            text: display,
+            style: defaultStyle.copyWith(
+              color: isXlsx ? Colors.greenAccent : AppTheme.accentYellow,
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        );
+      } else if (!nested && part.startsWith('***') && part.endsWith('***') && part.length > 6) {
+        spans.addAll(
+          _parseInlineMarkdown(
+            part.substring(3, part.length - 3),
+            baseStyle: defaultStyle.copyWith(fontWeight: FontWeight.bold, fontStyle: FontStyle.italic, color: Colors.white),
+            nested: true,
+          ),
+        );
+      } else if (!nested &&
+          ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) &&
+          part.length > 4) {
+        spans.addAll(
+          _parseInlineMarkdown(
+            part.substring(2, part.length - 2),
+            baseStyle: defaultStyle.copyWith(fontWeight: FontWeight.bold, color: Colors.white),
+            nested: true,
+          ),
+        );
+      } else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+        final inner = part.substring(1, part.length - 1);
+        final isCode = RegExp(r'^CI\d{2,4}$', caseSensitive: false).hasMatch(inner);
+        spans.add(
+          TextSpan(
+            text: isCode ? inner.toUpperCase() : inner,
+            style: defaultStyle.copyWith(
+              fontFamily: 'monospace',
+              fontWeight: FontWeight.w700,
+              color: isCode ? AppTheme.accentYellow : Colors.cyanAccent,
+            ),
+          ),
+        );
+      } else if (part.startsWith('*') && part.endsWith('*') && part.length > 2 && !part.startsWith('**')) {
+        spans.addAll(
+          _parseInlineMarkdown(
+            part.substring(1, part.length - 1),
+            baseStyle: defaultStyle.copyWith(fontStyle: FontStyle.italic),
+            nested: true,
+          ),
+        );
+      } else if (RegExp(r'^CI\d{2,4}$', caseSensitive: false).hasMatch(part)) {
+        spans.add(
+          TextSpan(
+            text: part.toUpperCase(),
+            style: defaultStyle.copyWith(
+              fontFamily: 'monospace',
+              fontWeight: FontWeight.bold,
+              color: AppTheme.accentYellow,
+            ),
+          ),
+        );
+      } else {
+        spans.add(TextSpan(text: part, style: defaultStyle));
+      }
+      cursor = m.end;
+    }
+
+    if (cursor < text.length) {
+      final tail = text.substring(cursor).replaceAll(RegExp(r'\*{2,}|__'), '');
+      if (tail.isNotEmpty) {
+        spans.add(TextSpan(text: tail, style: defaultStyle));
+      }
+    }
+    return spans.isEmpty ? [TextSpan(text: '', style: defaultStyle)] : spans;
   }
 }

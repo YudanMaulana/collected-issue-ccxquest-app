@@ -85,6 +85,7 @@ class AiChatService {
   Future<Map<String, dynamic>> sendMessage({
     int? sessionId,
     required String message,
+    List<Map<String, String>>? history,
     String model = 'hermes3:3b',
   }) async {
     final res = await http
@@ -95,6 +96,7 @@ class AiChatService {
             'session_id': sessionId,
             'auto_create_session': true,
             'message': message,
+            'history': ?history,
             'model': model,
           }),
         )
