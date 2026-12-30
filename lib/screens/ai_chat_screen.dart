@@ -56,8 +56,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
   static const List<String> _quickPrompts = [
     'Apa saja issue pending aktif saat ini?',
+    'Tarik dan rekap issue hari ini',
+    'Buat rekap data issue bulan November ke XLSX',
     'Ceritakan histori issue CI234 dan CI385',
-    'Tarik rekap data issue bulan November ke XLSX',
     'Ringkas isi SOP issue CI414',
     'Cek checklist IT SUPPORT minggu ini',
   ];
@@ -73,6 +74,23 @@ class _AiChatScreenState extends State<AiChatScreen> {
             apiBaseUrl: widget.baseUrl,
           );
           if (sanitized.isNotEmpty) urls.add(sanitized);
+        }
+      }
+    }
+    final trace = msg['toolTrace'];
+    if (trace is List) {
+      for (final item in trace) {
+        if (item is Map) {
+          final summary = item['summary']?.toString() ?? '';
+          final m = RegExp(r'\b(rekap_ai_[a-z0-9_]+\.xlsx)\b', caseSensitive: false).firstMatch(summary);
+          if (m != null) {
+            urls.add(
+              FileSaveHelper.sanitizeUploadUrl(
+                '/uploads/${m.group(1)}',
+                apiBaseUrl: widget.baseUrl,
+              ),
+            );
+          }
         }
       }
     }
