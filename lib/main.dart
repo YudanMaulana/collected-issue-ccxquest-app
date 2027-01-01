@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'core/theme.dart';
@@ -42,7 +43,7 @@ class MyApp extends StatelessWidget {
 
 class MainAuthGateway extends StatefulWidget {
   final IssueRepository repository;
-  const MainAuthGateway({Key? key, required this.repository}) : super(key: key);
+  const MainAuthGateway({super.key, required this.repository});
 
   @override
   State<MainAuthGateway> createState() => _MainAuthGatewayState();
@@ -150,13 +151,13 @@ class _MainAuthGatewayState extends State<MainAuthGateway> {
                         boxShadow: [
                           if (_apiConnected == true)
                             BoxShadow(
-                              color: Colors.greenAccent.shade400.withOpacity(0.5),
+                              color: Colors.greenAccent.shade400.withValues(alpha: 0.5),
                               blurRadius: 6,
                               spreadRadius: 2,
                             ),
                           if (_apiConnected == false)
                             BoxShadow(
-                              color: Colors.redAccent.withOpacity(0.5),
+                              color: Colors.redAccent.withValues(alpha: 0.5),
                               blurRadius: 6,
                               spreadRadius: 2,
                             ),
@@ -204,34 +205,20 @@ class _MainAuthGatewayState extends State<MainAuthGateway> {
           Positioned(
             left: 16,
             bottom: 16,
-            child: FloatingActionButton.extended(
-              heroTag: 'floating_chocolatos_xquest_ai',
+            child: _FloatingAiIconButton(
               onPressed: () {
                 final apiUrl = widget.repository is HttpIssueRepository
                     ? (widget.repository as HttpIssueRepository).baseUrl
                     : 'https://server.choclatosxquest.web.id/api';
                 Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => AiChatScreen(baseUrl: apiUrl),
+                    builder: (_) => AiChatScreen(
+                      baseUrl: apiUrl,
+                      openHistoryFirst: true,
+                    ),
                   ),
                 );
               },
-              backgroundColor: AppTheme.cardBg,
-              foregroundColor: AppTheme.accentYellow,
-              elevation: 6,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(28),
-                side: const BorderSide(color: AppTheme.accentYellow, width: 1.4),
-              ),
-              icon: const Icon(Icons.auto_awesome, size: 18),
-              label: const Text(
-                'CHOCOLATOS X-QUEST AI',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.4,
-                ),
-              ),
             ),
           ),
         ],
@@ -278,6 +265,106 @@ class _MainAuthGatewayState extends State<MainAuthGateway> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _FloatingAiIconButton extends StatefulWidget {
+  final VoidCallback onPressed;
+  const _FloatingAiIconButton({required this.onPressed});
+
+  @override
+  State<_FloatingAiIconButton> createState() => _FloatingAiIconButtonState();
+}
+
+class _FloatingAiIconButtonState extends State<_FloatingAiIconButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (_, _) {
+        final t = _controller.value * 2 * math.pi;
+        final dx = math.sin(t) * 2.5;
+        final dy = -((math.sin(t * 2) + 1) * 2.2);
+        final pulse = _controller.value;
+        final ringScale = 1.0 + (pulse * 0.36);
+        final ringOpacity = (1.0 - pulse).clamp(0.0, 0.55);
+
+        return Transform.translate(
+          offset: Offset(dx, dy),
+          child: SizedBox(
+            width: 64,
+            height: 64,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Transform.scale(
+                  scale: ringScale,
+                  child: Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: AppTheme.accentYellow.withValues(alpha: ringOpacity),
+                        width: 2,
+                      ),
+                    ),
+                  ),
+                ),
+                Material(
+                  color: Colors.transparent,
+                  elevation: 7,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    onTap: widget.onPressed,
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      width: 54,
+                      height: 54,
+                      decoration: BoxDecoration(
+                        color: AppTheme.cardBg,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppTheme.accentYellow, width: 1.6),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppTheme.accentYellow.withValues(alpha: 0.25),
+                            blurRadius: 10,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome,
+                        color: AppTheme.accentYellow,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

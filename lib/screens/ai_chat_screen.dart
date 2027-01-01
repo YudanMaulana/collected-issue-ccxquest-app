@@ -12,9 +12,11 @@ import '../services/ai_chat_service.dart';
 
 class AiChatScreen extends StatefulWidget {
   final String baseUrl;
+  final bool openHistoryFirst;
   const AiChatScreen({
     super.key,
     this.baseUrl = 'https://server.choclatosxquest.web.id/api',
+    this.openHistoryFirst = false,
   });
 
   @override
@@ -37,6 +39,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
   int? _activeSessionId;
   String _activeSessionTitle = 'Percakapan Baru';
   int? _editingIndex;
+  late bool _showingHistoryLanding;
   bool _ollamaOnline = false;
   bool _loading = true;
   bool _sending = false;
@@ -233,6 +236,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
   @override
   void initState() {
     super.initState();
+    _showingHistoryLanding = widget.openHistoryFirst;
     _service = AiChatService(baseUrl: widget.baseUrl);
     _initData();
   }
@@ -280,8 +284,14 @@ class _AiChatScreenState extends State<AiChatScreen> {
         _memories = memories;
       });
 
-      if (sessions.isNotEmpty) {
-        await _loadSession(sessions.first['id'] as int);
+      if (!widget.openHistoryFirst) {
+        if (sessions.isNotEmpty) {
+          await _loadSession(sessions.first['id'] as int);
+        } else {
+          setState(() {
+            _messages = [_welcomeMessage()];
+          });
+        }
       } else {
         setState(() {
           _messages = [_welcomeMessage()];
@@ -310,6 +320,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
         _activeSessionId = session['id'] as int;
         _activeSessionTitle = session['title']?.toString() ?? 'Percakapan Baru';
         _messages = msgs.isNotEmpty ? msgs : [_welcomeMessage()];
+        _showingHistoryLanding = false;
       });
       _scrollToBottom();
     } catch (e) {
@@ -329,6 +340,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
         _activeSessionId = created['id'] as int;
         _activeSessionTitle = created['title']?.toString() ?? 'Percakapan Baru';
         _messages = [_welcomeMessage()];
+        _showingHistoryLanding = false;
       });
     } catch (e) {
       _showSnack('Gagal membuat chat baru: $e', isError: true);
@@ -464,7 +476,11 @@ class _AiChatScreenState extends State<AiChatScreen> {
     setState(() {
       _messages = [
         ...baseMessages,
-        {'role': 'user', 'content': text},
+        {
+          'role': 'user',
+          'content': text,
+          'created_at': DateTime.now().toUtc().toIso8601String(),
+        },
       ];
       _progressStage = 'thinking';
       _progressLabel = 'Thinking...';
@@ -593,129 +609,19 @@ class _AiChatScreenState extends State<AiChatScreen> {
     }
   }
 
-  void _openHistorySheet() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppTheme.cardBg,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.65,
-          maxChildSize: 0.9,
-          builder: (_, scrollCtrl) => Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
-                child: Row(
-                  children: [
-                    const Icon(Icons.history, color: AppTheme.accentYellow),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Riwayat Chat (${_sessions.length})',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    ElevatedButton.icon(
-                      onPressed: () async {
-                        Navigator.pop(ctx);
-                        await _createNewSession();
-                      },
-                      icon: const Icon(Icons.add, size: 16),
-                      label: const Text('Baru', style: TextStyle(fontSize: 12)),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(color: AppTheme.borderNavy, height: 1),
-              Expanded(
-                child: _sessions.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'Belum ada riwayat percakapan.',
-                          style: TextStyle(color: AppTheme.textSecondary),
-                        ),
-                      )
-                    : ListView.separated(
-                        controller: scrollCtrl,
-                        padding: const EdgeInsets.all(12),
-                        itemCount: _sessions.length,
-                        separatorBuilder: (context, index) => const SizedBox(height: 8),
-                        itemBuilder: (_, idx) {
-                          final s = _sessions[idx];
-                          final sid = s['id'] as int;
-                          final title = s['title']?.toString() ?? 'Percakapan';
-                          final isActive = sid == _activeSessionId;
-                          return Container(
-                            decoration: BoxDecoration(
-                              color: isActive
-                                  ? AppTheme.accentYellow.withValues(alpha: 0.12)
-                                  : AppTheme.background,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isActive ? AppTheme.accentYellow : AppTheme.borderNavy,
-                              ),
-                            ),
-                            child: ListTile(
-                              onTap: () async {
-                                Navigator.pop(ctx);
-                                await _loadSession(sid);
-                              },
-                              title: _MarqueeText(
-                                text: title,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                  color: isActive ? AppTheme.accentYellow : AppTheme.textPrimary,
-                                ),
-                              ),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: Text(
-                                  '${s['message_count'] ?? 0} pesan • ${_formatSessionTimestamp(s['updated_at'] ?? s['created_at'])}',
-                                  style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.accentYellow),
-                                    tooltip: 'Ubah judul',
-                                    onPressed: () async {
-                                      Navigator.pop(ctx);
-                                      await _showRenameDialog(sid, title);
-                                    },
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
-                                    tooltip: 'Hapus',
-                                    onPressed: () async {
-                                      Navigator.pop(ctx);
-                                      await _deleteSession(sid);
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  String _formatMessageTimeOnly(dynamic rawTs) {
+    final s = (rawTs ?? '').toString().trim();
+    if (s.isEmpty) return '';
+    try {
+      final normalized = RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$').hasMatch(s)
+          ? '${s.replaceFirst(' ', 'T')}Z'
+          : s;
+      final utc = DateTime.parse(normalized).toUtc();
+      final wib = utc.add(const Duration(hours: 7));
+      return '${wib.hour.toString().padLeft(2, '0')}:${wib.minute.toString().padLeft(2, '0')}';
+    } catch (_) {
+      return '';
+    }
   }
 
   void _openMemorySheet() {
@@ -840,6 +746,17 @@ class _AiChatScreenState extends State<AiChatScreen> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () {
+            if (widget.openHistoryFirst && !_showingHistoryLanding) {
+              setState(() => _showingHistoryLanding = true);
+              _refreshSessions();
+            } else {
+              Navigator.of(context).pop();
+            }
+          },
+        ),
         titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -849,7 +766,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 0.6),
             ),
             Text(
-              _activeSessionTitle,
+              _showingHistoryLanding ? 'Riwayat Percakapan (${_sessions.length})' : _activeSessionTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 11, color: AppTheme.accentYellow),
@@ -857,17 +774,21 @@ class _AiChatScreenState extends State<AiChatScreen> {
           ],
         ),
         actions: [
-          if (_activeSessionId != null)
+          if (!_showingHistoryLanding && _activeSessionId != null)
             IconButton(
               icon: const Icon(Icons.edit_outlined, color: AppTheme.accentYellow, size: 20),
               tooltip: 'Ubah judul percakapan',
               onPressed: () => _showRenameDialog(_activeSessionId!, _activeSessionTitle),
             ),
-          IconButton(
-            icon: const Icon(Icons.history, size: 21),
-            tooltip: 'Riwayat Percakapan',
-            onPressed: _openHistorySheet,
-          ),
+          if (!_showingHistoryLanding)
+            IconButton(
+              icon: const Icon(Icons.history, size: 21),
+              tooltip: 'Riwayat Percakapan',
+              onPressed: () {
+                setState(() => _showingHistoryLanding = true);
+                _refreshSessions();
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.psychology_outlined, size: 21),
             tooltip: 'Catatan Pengetahuan',
@@ -921,27 +842,125 @@ class _AiChatScreenState extends State<AiChatScreen> {
             ),
           ),
 
-          // Quick Suggestions
-          SizedBox(
-            height: 44,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              itemCount: _quickPrompts.length,
-              separatorBuilder: (context, index) => const SizedBox(width: 8),
-              itemBuilder: (_, idx) => ActionChip(
-                backgroundColor: AppTheme.cardBg,
-                side: const BorderSide(color: AppTheme.borderNavy),
-                label: Text(
-                  _quickPrompts[idx],
-                  style: const TextStyle(fontSize: 11, color: AppTheme.textPrimary),
+          if (_showingHistoryLanding) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _createNewSession,
+                  icon: const Icon(Icons.add_comment_outlined, size: 18),
+                  label: const Text('Mulai Percakapan Baru'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accentYellow,
+                    foregroundColor: AppTheme.primaryNavy,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
                 ),
-                onPressed: _sending ? null : () => _sendMessage(_quickPrompts[idx]),
               ),
             ),
-          ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator(color: AppTheme.accentYellow))
+                  : _sessions.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'Belum ada riwayat percakapan.\nTekan tombol di atas untuk mulai bertanya.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: AppTheme.textSecondary),
+                          ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: _refreshSessions,
+                          color: AppTheme.accentYellow,
+                          child: ListView.separated(
+                            padding: const EdgeInsets.all(12),
+                            itemCount: _sessions.length,
+                            separatorBuilder: (context, index) => const SizedBox(height: 8),
+                            itemBuilder: (_, idx) {
+                              final s = _sessions[idx];
+                              final sid = s['id'] as int;
+                              final title = s['title']?.toString() ?? 'Percakapan';
+                              final isActive = sid == _activeSessionId;
+                              return Container(
+                                decoration: BoxDecoration(
+                                  color: isActive
+                                      ? AppTheme.accentYellow.withValues(alpha: 0.12)
+                                      : AppTheme.cardBg,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: isActive ? AppTheme.accentYellow : AppTheme.borderNavy,
+                                  ),
+                                ),
+                                child: ListTile(
+                                  onTap: () => _loadSession(sid),
+                                  leading: Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    size: 20,
+                                    color: isActive ? AppTheme.accentYellow : AppTheme.textSecondary,
+                                  ),
+                                  title: _MarqueeText(
+                                    text: title,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                      color: isActive ? AppTheme.accentYellow : AppTheme.textPrimary,
+                                    ),
+                                  ),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      '${s['message_count'] ?? 0} pesan • ${_formatSessionTimestamp(s['updated_at'] ?? s['created_at'])}',
+                                      style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.accentYellow),
+                                        tooltip: 'Ubah judul',
+                                        onPressed: () => _showRenameDialog(sid, title),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
+                                        tooltip: 'Hapus',
+                                        onPressed: () => _deleteSession(sid),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+            ),
+          ] else ...[
+            // Quick Suggestions
+            SizedBox(
+              height: 44,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                itemCount: _quickPrompts.length,
+                separatorBuilder: (context, index) => const SizedBox(width: 8),
+                itemBuilder: (_, idx) => ActionChip(
+                  backgroundColor: AppTheme.cardBg,
+                  side: const BorderSide(color: AppTheme.borderNavy),
+                  label: Text(
+                    _quickPrompts[idx],
+                    style: const TextStyle(fontSize: 11, color: AppTheme.textPrimary),
+                  ),
+                  onPressed: _sending ? null : () => _sendMessage(_quickPrompts[idx]),
+                ),
+              ),
+            ),
 
-          // Chat Messages
+            // Chat Messages
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator(color: AppTheme.accentYellow))
@@ -1083,59 +1102,73 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                   ),
                                 ),
                                 child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    InkWell(
-                                      onTap: () => _copyMessage(msg['content']?.toString() ?? ''),
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.copy_rounded,
-                                              size: 13,
-                                              color: isUser ? AppTheme.primaryNavy : AppTheme.textSecondary,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              'Salin',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                                color: isUser ? AppTheme.primaryNavy : AppTheme.textSecondary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    if (isUser) ...[
-                                      const SizedBox(width: 8),
-                                      InkWell(
-                                        onTap: () => _startEditMessage(idx, msg['content']?.toString() ?? ''),
-                                        borderRadius: BorderRadius.circular(6),
-                                        child: const Padding(
-                                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(Icons.edit_outlined, size: 13, color: AppTheme.primaryNavy),
-                                              SizedBox(width: 4),
-                                              Text(
-                                                'Edit',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: AppTheme.primaryNavy,
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        InkWell(
+                                          onTap: () => _copyMessage(msg['content']?.toString() ?? ''),
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.copy_rounded,
+                                                  size: 13,
+                                                  color: isUser ? AppTheme.primaryNavy : AppTheme.textSecondary,
                                                 ),
-                                              ),
-                                            ],
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  'Salin',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: isUser ? AppTheme.primaryNavy : AppTheme.textSecondary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
+                                        if (isUser) ...[
+                                          const SizedBox(width: 8),
+                                          InkWell(
+                                            onTap: () => _startEditMessage(idx, msg['content']?.toString() ?? ''),
+                                            borderRadius: BorderRadius.circular(6),
+                                            child: const Padding(
+                                              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(Icons.edit_outlined, size: 13, color: AppTheme.primaryNavy),
+                                                  SizedBox(width: 4),
+                                                  Text(
+                                                    'Edit',
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: AppTheme.primaryNavy,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    if (isUser && _formatMessageTimeOnly(msg['created_at']).isNotEmpty)
+                                      Text(
+                                        _formatMessageTimeOnly(msg['created_at']),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.primaryNavy.withValues(alpha: 0.72),
+                                        ),
                                       ),
-                                    ],
                                   ],
                                 ),
                               ),
@@ -1342,6 +1375,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
               ),
             ),
           ),
+          ],
         ],
       ),
     );
