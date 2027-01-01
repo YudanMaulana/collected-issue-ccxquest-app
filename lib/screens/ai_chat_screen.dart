@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -562,6 +563,36 @@ class _AiChatScreenState extends State<AiChatScreen> {
     );
   }
 
+  String _formatSessionTimestamp(dynamic rawTs) {
+    final s = (rawTs ?? '').toString().trim();
+    if (s.isEmpty) return '-';
+    try {
+      final normalized = RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$').hasMatch(s)
+          ? '${s.replaceFirst(' ', 'T')}Z'
+          : s;
+      final utc = DateTime.parse(normalized).toUtc();
+      final wib = utc.add(const Duration(hours: 7));
+      final nowWib = DateTime.now().toUtc().add(const Duration(hours: 7));
+
+      final ymd = '${wib.year}-${wib.month.toString().padLeft(2, '0')}-${wib.day.toString().padLeft(2, '0')}';
+      final todayYmd =
+          '${nowWib.year}-${nowWib.month.toString().padLeft(2, '0')}-${nowWib.day.toString().padLeft(2, '0')}';
+      final yest = nowWib.subtract(const Duration(days: 1));
+      final yestYmd =
+          '${yest.year}-${yest.month.toString().padLeft(2, '0')}-${yest.day.toString().padLeft(2, '0')}';
+      final hm = '${wib.hour.toString().padLeft(2, '0')}:${wib.minute.toString().padLeft(2, '0')}';
+
+      if (ymd == todayYmd) return 'Hari ini $hm';
+      if (ymd == yestYmd) return 'Kemarin $hm';
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      final dd = wib.day.toString().padLeft(2, '0');
+      final mmm = months[wib.month - 1];
+      return wib.year == nowWib.year ? '$dd $mmm $hm' : '$dd $mmm ${wib.year} $hm';
+    } catch (_) {
+      return s;
+    }
+  }
+
   void _openHistorySheet() {
     showModalBottomSheet(
       context: context,
@@ -637,19 +668,22 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                 Navigator.pop(ctx);
                                 await _loadSession(sid);
                               },
-                              title: Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              title: _MarqueeText(
+                                text: title,
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 14,
                                   color: isActive ? AppTheme.accentYellow : AppTheme.textPrimary,
                                 ),
                               ),
-                              subtitle: Text(
-                                '${s['message_count'] ?? 0} pesan',
-                                style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                              subtitle: Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  '${s['message_count'] ?? 0} pesan • ${_formatSessionTimestamp(s['updated_at'] ?? s['created_at'])}',
+                                  style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -1568,5 +1602,106 @@ class _AiChatScreenState extends State<AiChatScreen> {
       }
     }
     return spans.isEmpty ? [TextSpan(text: '', style: defaultStyle)] : spans;
+  }
+}
+
+class _MarqueeText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  const _MarqueeText({required this.text, required this.style});
+
+  @override
+  State<_MarqueeText> createState() => _MarqueeTextState();
+}
+
+class _MarqueeTextState extends State<_MarqueeText> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  double _textWidth = 0;
+  static const double _gap = 42.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: const Duration(seconds: 8));
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _syncAnimation(double textWidth, double maxWidth) {
+    final overflows = textWidth > maxWidth + 2;
+    if (!overflows) {
+      if (_controller.isAnimating) _controller.stop();
+      return;
+    }
+    final distance = textWidth + _gap;
+    final ms = ((distance / 36.0) * 1000).round().clamp(3500, 25000);
+    if (_controller.duration?.inMilliseconds != ms) {
+      _controller.duration = Duration(milliseconds: ms);
+    }
+    if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tp = TextPainter(
+          text: TextSpan(text: widget.text, style: widget.style),
+          maxLines: 1,
+          textDirection: ui.TextDirection.ltr,
+        )..layout();
+        _textWidth = tp.size.width;
+        final overflows = _textWidth > constraints.maxWidth + 2;
+
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _syncAnimation(_textWidth, constraints.maxWidth);
+        });
+
+        if (!overflows) {
+          return Text(
+            widget.text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: widget.style,
+          );
+        }
+
+        final loopDist = _textWidth + _gap;
+        return ClipRect(
+          child: SizedBox(
+            height: tp.size.height + 2,
+            width: constraints.maxWidth,
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (_, _) {
+                final dx = -(_controller.value * loopDist);
+                return OverflowBox(
+                  alignment: Alignment.centerLeft,
+                  minWidth: 0,
+                  maxWidth: double.infinity,
+                  child: Transform.translate(
+                    offset: Offset(dx, 0),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(widget.text, maxLines: 1, softWrap: false, style: widget.style),
+                        const SizedBox(width: _gap),
+                        Text(widget.text, maxLines: 1, softWrap: false, style: widget.style),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
   }
 }
