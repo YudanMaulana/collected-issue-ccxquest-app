@@ -39,6 +39,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
   bool _ollamaOnline = false;
   bool _loading = true;
   bool _sending = false;
+  String _progressStage = 'thinking';
+  String _progressLabel = 'Thinking...';
+  String _progressDetail = 'Memahami pertanyaan...';
   Map<String, dynamic> _knowledge = {};
 
   final Set<String> _downloadingUrls = <String>{};
@@ -462,19 +465,44 @@ class _AiChatScreenState extends State<AiChatScreen> {
         ...baseMessages,
         {'role': 'user', 'content': text},
       ];
+      _progressStage = 'thinking';
+      _progressLabel = 'Thinking...';
+      _progressDetail = 'Memahami pertanyaan & merencanakan langkah';
       _sending = true;
     });
     _scrollToBottom();
 
     try {
-      final res = await _service.sendMessage(
+      Map<String, dynamic>? finalRes;
+      await for (final evt in _service.sendMessageStream(
         sessionId: _activeSessionId,
         message: text,
         history: historyPayload,
         model: _selectedModel,
-      );
+      )) {
+        if (!mounted) break;
+        final type = evt['type']?.toString();
+        if (type == 'status') {
+          setState(() {
+            _progressStage = evt['stage']?.toString() ?? 'working';
+            _progressLabel = evt['label']?.toString() ?? 'Working...';
+            _progressDetail = evt['detail']?.toString() ?? '';
+          });
+        } else if (type == 'done') {
+          finalRes = (evt['data'] as Map?)?.cast<String, dynamic>();
+        } else if (type == 'error') {
+          throw Exception(evt['error']?.toString() ?? 'Gagal memproses AI.');
+        }
+      }
 
       if (!mounted) return;
+      final res = finalRes ??
+          await _service.sendMessage(
+            sessionId: _activeSessionId,
+            message: text,
+            history: historyPayload,
+            model: _selectedModel,
+          );
       setState(() {
         if (res['session_id'] != null) {
           _activeSessionId = res['session_id'] as int;
@@ -889,28 +917,62 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     itemCount: _messages.length + (_sending ? 1 : 0),
                     itemBuilder: (_, idx) {
                       if (_sending && idx == _messages.length) {
+                        final stageIcon = _progressStage == 'working'
+                            ? Icons.settings_suggest_rounded
+                            : _progressStage == 'writing'
+                                ? Icons.edit_note_rounded
+                                : Icons.psychology_rounded;
                         return Align(
                           alignment: Alignment.centerLeft,
                           child: Container(
+                            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.85),
                             margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                             decoration: BoxDecoration(
                               color: AppTheme.cardBg,
                               borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: AppTheme.borderNavy),
+                              border: Border.all(color: AppTheme.accentYellow.withValues(alpha: 0.45)),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                SizedBox(
-                                  width: 14,
-                                  height: 14,
+                                const SizedBox(
+                                  width: 15,
+                                  height: 15,
                                   child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accentYellow),
                                 ),
-                                SizedBox(width: 10),
-                                Text(
-                                  '$aiTitle sedang menyiapkan jawaban...',
-                                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                const SizedBox(width: 10),
+                                Flexible(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(stageIcon, size: 14, color: AppTheme.accentYellow),
+                                          const SizedBox(width: 5),
+                                          Flexible(
+                                            child: Text(
+                                              _progressLabel,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                                color: AppTheme.accentYellow,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (_progressDetail.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          _progressDetail,
+                                          style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
