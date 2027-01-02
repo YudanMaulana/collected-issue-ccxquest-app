@@ -7,7 +7,10 @@ class FileSaveHelper {
   static const String defaultPublicOrigin = 'https://server.choclatosxquest.web.id';
 
   static String sanitizeUploadUrl(String rawUrl, {String? apiBaseUrl}) {
-    var clean = rawUrl.trim().replaceAll(RegExp(r'[),.;]+$'), '');
+    var clean = rawUrl
+        .trim()
+        .replaceFirst(RegExp(r'^\/+(https?:\/\/)', caseSensitive: false), r'$1')
+        .replaceAll(RegExp(r'[),.;]+$'), '');
     final origin = (apiBaseUrl ?? defaultPublicOrigin)
         .replaceFirst(RegExp(r'/api/?$', caseSensitive: false), '')
         .replaceAll(RegExp(r'/+$'), '');
